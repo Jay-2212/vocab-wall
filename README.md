@@ -2,7 +2,7 @@
 
 A live wallpaper for Android that puts one vocabulary word at a time on your home screen: pure black, white serif, quiet grey definition. AI agents feed it words through a remote **MCP server** on Cloudflare; the phone syncs them and rotates a new word on every screen-on and every few minutes.
 
-<!-- SCREENSHOTS -->
+<p align="center"><img src="docs/screenshots/01_laconic.png" width="30%"> <img src="docs/screenshots/02_obsequious.png" width="30%"> <img src="docs/screenshots/04_long_definition.png" width="30%"></p>
 
 - **Wallpaper**: one AMOLED look (#000000) with the word centred in the middle 40% of the screen, clear of top widgets and the bottom search bar / dock. The part of speech is in small caps, then a hairline divider, the definition and an optional italic example. Long words and definitions shrink to fit. Words fade softly when they change, and nothing animates otherwise.
 - **Rotation**: a new word on screen-on / unlock and every N minutes (default 10). Order is weighted random (unknown and recent words come up more often) with no repeats until the cycle ends.
@@ -165,7 +165,7 @@ cd android && ./gradlew testDebugUnitTest assembleRelease
 ## Who built what
 This project was built with **Kiro CLI** (Claude Opus model, sub-agents) and orchestrated by **Hark**, Jay's AI assistant.
 - **Kiro wrote** the application code: the Worker (MCP server, REST, D1 layer, weighting, tests, e2e/seed scripts), the whole Android app (wallpaper engine, renderer, rotation, sync, Room, Compose UI, tests) and the CI workflow. It also made the fixes after CI and review findings.
-- **Hark wrote** the `.kiro/` steering and specs (including the design research in `.kiro/steering/design.md`) and the prompts. Hark also made the launcher icon and font instances, wrote this README, created the Cloudflare D1 database, generated and set the secret, deployed, seeded the words, ran the end-to-end checks and reviewed the screenshots.
+- **Hark wrote** the `.kiro/` steering and specs (including the design research in `.kiro/steering/design.md`) and the prompts. Hark also made the launcher icon and font instances, wrote this README, created the Cloudflare D1 database, generated and set the secret, deployed, seeded the words, ran the end-to-end checks and reviewed the screenshots. Hark also made four small CI and compile fixes by hand: SDK packages, an `AnimatedVisibility` overload, a missing `Duration` import, and timeouts on the screenshot step.
 
 ## Credits
 - Fonts: [Cormorant Garamond](https://github.com/CatharsisFonts/Cormorant) and [Manrope](https://github.com/sharanda/manrope), both under the SIL Open Font License 1.1 (see `licenses/`).
