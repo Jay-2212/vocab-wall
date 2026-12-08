@@ -60,20 +60,40 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val PAGE_COUNT = 3
-private const val PAGE_HERO = 0
-private const val PAGE_CONNECT = 1
-private const val PAGE_WALLPAPER = 2
+internal const val PAGE_HERO = 0
+internal const val PAGE_CONNECT = 1
+internal const val PAGE_WALLPAPER = 2
 
 /** Time each sample word stays on the hero preview before fading to the next. */
 private const val SAMPLE_DWELL_MS = 3_400L
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OnboardingScreen(
     onFinished: () -> Unit,
     viewModel: OnboardingViewModel = viewModel(),
 ) {
-    val pagerState = rememberPagerState(pageCount = { PAGE_COUNT })
+    OnboardingContent(
+        connectionFields = { ConnectionFields(form = viewModel.connection) },
+        onSaveConnection = { onSaved -> viewModel.saveConnection(onSaved) },
+        onDone = { viewModel.finish(onFinished) },
+    )
+}
+
+/**
+ * Stateless onboarding pager. [connectionFields] fills the connect page; [onSaveConnection] gets a callback
+ * that advances to the wallpaper page once saving succeeds. [initialPage] and [animateSamples] exist for
+ * UI screenshot tests (start on a given page; keep the hero preview on its first sample word).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun OnboardingContent(
+    connectionFields: @Composable () -> Unit,
+    onSaveConnection: (onSaved: () -> Unit) -> Unit,
+    onDone: () -> Unit,
+    initialPage: Int = PAGE_HERO,
+    animateSamples: Boolean = true,
+) {
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { PAGE_COUNT })
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val page = pagerState.currentPage
@@ -118,8 +138,8 @@ fun OnboardingScreen(
                 .fillMaxWidth(),
         ) { index ->
             when (index) {
-                PAGE_HERO -> HeroPage(active = page == PAGE_HERO)
-                PAGE_CONNECT -> ConnectPage(viewModel)
+                PAGE_HERO -> HeroPage(active = animateSamples && page == PAGE_HERO)
+                PAGE_CONNECT -> ConnectPage(connectionFields)
                 else -> WallpaperPage()
             }
         }
@@ -158,8 +178,8 @@ fun OnboardingScreen(
                     focus.clearFocus()
                     when (page) {
                         PAGE_HERO -> goTo(PAGE_CONNECT)
-                        PAGE_CONNECT -> viewModel.saveConnection { goTo(PAGE_WALLPAPER) }
-                        else -> viewModel.finish(onFinished)
+                        PAGE_CONNECT -> onSaveConnection { goTo(PAGE_WALLPAPER) }
+                        else -> onDone()
                     }
                 },
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -221,7 +241,7 @@ private fun HeroPage(active: Boolean) {
 }
 
 @Composable
-private fun ConnectPage(viewModel: OnboardingViewModel) {
+private fun ConnectPage(connectionFields: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -242,7 +262,7 @@ private fun ConnectPage(viewModel: OnboardingViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        ConnectionFields(form = viewModel.connection)
+        connectionFields()
     }
 }
 

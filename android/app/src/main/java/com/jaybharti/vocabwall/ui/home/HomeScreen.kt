@@ -106,6 +106,60 @@ fun HomeScreen(
         }
     }
 
+    HomeContent(
+        settings = settings,
+        preview = preview,
+        syncing = syncing,
+        wallpaperActive = wallpaperActive,
+        snackbarHostState = snackbar,
+        onPreviewTap = viewModel::onPreviewTap,
+        onIntervalChange = viewModel::setIntervalMinutes,
+        onFontScaleChange = viewModel::setFontScale,
+        onSetWallpaper = { SetWallpaper.launch(context) },
+        onSyncNow = viewModel::syncNow,
+        onMarkKnown = viewModel::markCurrentKnown,
+        onOpenWords = onOpenWords,
+        onOpenAbout = onOpenAbout,
+        connectionFields = {
+            ConnectionFields(
+                form = viewModel.connection,
+                extraAction = {
+                    PrimaryButton(
+                        onClick = viewModel::saveConnection,
+                        enabled = viewModel.connection.hasInput && viewModel.connection.isDirty,
+                    ) {
+                        Text(stringResource(R.string.ui_save_connection), style = MaterialTheme.typography.labelLarge)
+                    }
+                },
+            )
+        },
+    )
+}
+
+/**
+ * Stateless Home / Settings screen. [connectionFields] is drawn inside the Connection card.
+ * Used by [HomeScreen] and by UI screenshot tests.
+ */
+@Composable
+internal fun HomeContent(
+    settings: Settings,
+    preview: PreviewState,
+    syncing: Boolean,
+    wallpaperActive: Boolean,
+    onPreviewTap: () -> Unit,
+    onIntervalChange: (Int) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onSetWallpaper: () -> Unit,
+    onSyncNow: () -> Unit,
+    onMarkKnown: () -> Unit,
+    onOpenWords: () -> Unit,
+    onOpenAbout: () -> Unit,
+    connectionFields: @Composable () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+    val context = LocalContext.current
+    val snackbar = snackbarHostState
+
     // Local slider state so dragging is smooth; persisted on every discrete step.
     var fontLocal by remember { mutableFloatStateOf(settings.fontScale) }
     var fontDragging by remember { mutableStateOf(false) }
@@ -149,7 +203,7 @@ fun HomeScreen(
                         ?.let { stringResource(R.string.ui_preview_cd, it) }
                         ?: stringResource(R.string.ui_preview_empty_cd),
                     modifier = Modifier.fillMaxWidth(0.68f),
-                    onClick = viewModel::onPreviewTap,
+                    onClick = onPreviewTap,
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -165,7 +219,7 @@ fun HomeScreen(
                 Overline(stringResource(R.string.ui_section_wallpaper))
                 IntervalSlider(
                     minutes = settings.intervalMinutes,
-                    onChange = viewModel::setIntervalMinutes,
+                    onChange = onIntervalChange,
                 )
                 LabeledSlider(
                     label = stringResource(R.string.ui_font_size),
@@ -178,19 +232,19 @@ fun HomeScreen(
                         val snapped = snapFont(raw)
                         if (snapped != fontLocal) {
                             fontLocal = snapped
-                            viewModel.setFontScale(snapped)
+                            onFontScaleChange(snapped)
                         }
                     },
                     onValueChangeFinished = {
                         fontDragging = false
-                        viewModel.setFontScale(fontLocal)
+                        onFontScaleChange(fontLocal)
                     },
                 )
             }
 
             // Actions
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PrimaryButton(onClick = { SetWallpaper.launch(context) }, modifier = Modifier.fillMaxWidth()) {
+                PrimaryButton(onClick = onSetWallpaper, modifier = Modifier.fillMaxWidth()) {
                     Icon(
                         imageVector = if (wallpaperActive) Icons.Outlined.CheckCircle else Icons.Outlined.Wallpaper,
                         contentDescription = null,
@@ -200,7 +254,7 @@ fun HomeScreen(
                     Text(stringResource(R.string.ui_set_wallpaper), style = MaterialTheme.typography.labelLarge)
                 }
                 SecondaryButton(
-                    onClick = viewModel::syncNow,
+                    onClick = onSyncNow,
                     enabled = !syncing,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -221,7 +275,7 @@ fun HomeScreen(
                 }
                 SyncStatusLine(settings = settings, syncing = syncing)
                 SecondaryButton(
-                    onClick = viewModel::markCurrentKnown,
+                    onClick = onMarkKnown,
                     enabled = preview.word != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -234,17 +288,7 @@ fun HomeScreen(
             // Connection
             SectionCard {
                 Overline(stringResource(R.string.ui_section_connection))
-                ConnectionFields(
-                    form = viewModel.connection,
-                    extraAction = {
-                        PrimaryButton(
-                            onClick = viewModel::saveConnection,
-                            enabled = viewModel.connection.hasInput && viewModel.connection.isDirty,
-                        ) {
-                            Text(stringResource(R.string.ui_save_connection), style = MaterialTheme.typography.labelLarge)
-                        }
-                    },
-                )
+                connectionFields()
             }
 
             // Links

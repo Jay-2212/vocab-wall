@@ -141,4 +141,52 @@ class WallpaperRendererLayoutTest {
         assertEquals(listOf("self-", "abnegation"), WallpaperRenderer.headwordTokens("self-abnegation"))
         assertEquals(listOf("non", "sequitur"), WallpaperRenderer.headwordTokens(" non  sequitur "))
     }
+
+    @Test
+    fun breakHintsFollowHyphensAndStripCleanly() {
+        val hinted = WallpaperRenderer.withBreakHints("self-abnegation")
+        assertEquals("self-\u200Babnegation", hinted)
+        assertEquals("self-abnegation", WallpaperRenderer.stripBreakHints(hinted))
+        assertEquals("laconic", WallpaperRenderer.withBreakHints("laconic"))
+    }
+
+    @Test
+    fun hyphenatedHeadwordBreaksOnlyAfterTheHyphen() {
+        for ((w, h) in sizes) for (scale in scales) {
+            val lines = renderer.headwordLineTexts(w, h, RenderFixtures.hyphenated, scale)
+            val label = "self-abnegation @ ${w}x$h, scale $scale -> $lines"
+            assertTrue(label, lines == listOf("self-abnegation") || lines == listOf("self-", "abnegation"))
+        }
+    }
+
+    @Test
+    fun longDefinitionIsNeverEllipsizedAtDefaultScale() {
+        val word = RenderFixtures.longDefinition
+        for ((w, h) in sizes) {
+            val label = "${word.word} @ ${w}x$h, scale 1.0"
+            assertFalse("$label: a layout was ellipsized", renderer.anyTextEllipsized(w, h, word, 1.0f))
+            val texts = renderer.drawnTexts(w, h, word, 1.0f)
+            assertTrue("$label: definition not drawn in full: $texts", word.definition in texts)
+            val quoted = WallpaperRenderer.quoteExample(word.example!!)!!
+            if (renderer.measureBlock(w, h, word, 1.0f).exampleShown) {
+                assertTrue("$label: example shown but not in full: $texts", quoted in texts)
+            } else {
+                assertFalse("$label: example dropped but still drawn: $texts", texts.any { it.contains("novelist") })
+            }
+        }
+    }
+
+    @Test
+    fun exampleIsShownInFullOrDropped() {
+        for ((w, h) in sizes) for (scale in scales) for (word in RenderFixtures.all) {
+            val example = word.example ?: continue
+            val texts = renderer.drawnTexts(w, h, word, scale)
+            val shown = renderer.measureBlock(w, h, word, scale).exampleShown
+            val label = "${word.word} @ ${w}x$h, scale $scale"
+            if (shown) {
+                assertTrue("$label: example cut: $texts", WallpaperRenderer.quoteExample(example)!! in texts)
+                assertFalse("$label: text ellipsized while example shown", renderer.anyTextEllipsized(w, h, word, scale))
+            }
+        }
+    }
 }

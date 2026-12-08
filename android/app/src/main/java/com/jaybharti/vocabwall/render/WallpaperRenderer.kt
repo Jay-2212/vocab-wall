@@ -71,12 +71,38 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         return bitmap
     }
 
-    /** The headword exactly as it is broken into lines (for tests: no mid-word breaks). */
+    /**
+     * The headword exactly as it is broken into lines (for tests: no mid-word breaks). The
+     * internal U+200B break hints are stripped, so the lines join back to the original text.
+     */
     internal fun headwordLineTexts(width: Int, height: Int, word: RenderWord?, fontScale: Float): List<String> {
         synchronized(this) {
             val l = frameFor(width, height, word, fontScale).headLayout
             val text = l.text
-            return (0 until l.lineCount).map { text.subSequence(l.getLineStart(it), l.getLineEnd(it)).toString() }
+            return (0 until l.lineCount).map {
+                stripBreakHints(text.subSequence(l.getLineStart(it), l.getLineEnd(it)).toString())
+            }
+        }
+    }
+
+    /** Full text of every text layout in the frame, top to bottom, with break hints stripped (for tests). */
+    internal fun drawnTexts(width: Int, height: Int, word: RenderWord?, fontScale: Float): List<String> {
+        synchronized(this) {
+            return frameFor(width, height, word, fontScale).items
+                .filterIsInstance<TextItem>()
+                .map { stripBreakHints(it.layout.text.toString()) }
+        }
+    }
+
+    /**
+     * True if any text in the frame was shortened: either a StaticLayout ellipsis or the
+     * word-boundary truncation of the definition (for tests).
+     */
+    internal fun anyTextEllipsized(width: Int, height: Int, word: RenderWord?, fontScale: Float): Boolean {
+        synchronized(this) {
+            return frameFor(width, height, word, fontScale).items.filterIsInstance<TextItem>().any { item ->
+                item.truncated || (0 until item.layout.lineCount).any { item.layout.getEllipsisCount(it) > 0 }
+            }
         }
     }
 
@@ -105,6 +131,8 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         val baseColor: Int,
         val inkTop: Float,
         val inkBottom: Float,
+        /** True when the text was cut short at a word boundary and ends with "…". */
+        val truncated: Boolean = false,
     ) : Item() {
         override val height: Float get() = inkBottom - inkTop
     }
@@ -131,6 +159,8 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         val head: TextItem,
         val headSizePx: Float,
         val exampleShown: Boolean,
+        val definition: TextItem? = null,
+        val example: TextItem? = null,
     ) {
         val contentHeight: Float = items.fold(0f) { acc, item -> acc + item.height } + gaps.sum()
     }
@@ -193,6 +223,22 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
 
     private fun columnWidth(width: Int): Int = max(1, (width * COLUMN_FRACTION).roundToInt())
 
+    /**
+     * Fit algorithm. Text is never ellipsized while any other option is left:
+     *
+     * 1. Headword: largest size (3% steps from 0.178 W × scale, floor 0.080 W × scale) at which it
+     *    fits the column in ≤ 2 lines, breaking only at spaces or after hyphens. A single word that
+     *    can't fit at the floor shrinks further rather than breaking.
+     * 2. With the example: try body + example at 100%, 96%, … 75% and take the first scale at
+     *    which the block fits the band, the example needs ≤ 3 lines and the definition needs ≤ 4
+     *    lines (≤ 5 lines once the body is at ≤ 85%). The example is never ellipsized.
+     * 3. Otherwise drop the example and take the largest body scale (100% … 75%) that fits under
+     *    the same definition line rule.
+     * 4. Last resorts, at 75% body: if the definition still needs more lines than allowed, cut it
+     *    at a word boundary with "…" at 5 lines; if the block is still too tall, shrink the
+     *    headword to its design floor, then cut the definition to 4 and 3 lines, then shrink the
+     *    headword below the floor.
+     */
     private fun compose(width: Int, height: Int, word: RenderWord?, s: Float): Block {
         val u = unitOf(width, height)
         val column = columnWidth(width)
@@ -205,79 +251,75 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         val definition = word.definition.trim().takeIf { it.isNotEmpty() }
         val example = word.example?.let { quoteExample(it) }
 
-        // Headword: largest size (3% steps) at which it fits the column in ≤ 2 lines without
-        // breaking a word; below the floor only if a single word still cannot fit.
         val absMin = HEAD_ABS_MIN * u
-        var headSize = fitHeadword(headText, HEAD_TARGET * u * s, max(absMin, HEAD_FLOOR * u * s), column)
+        val designFloor = max(absMin, HEAD_FLOOR * u * s)
+        var headSize = fitHeadword(headText, HEAD_TARGET * u * s, designFloor, column)
         if (!headwordFits(headText, headSize, column)) {
             headSize = fitHeadword(headText, headSize, absMin, column)
         }
 
-        var bodyScale = 1f
-        var exampleLines = EXAMPLE_MAX_LINES
-        var showExample = example != null
-        var definitionLines = DEFINITION_MAX_LINES
-
-        fun build(bs: Float = bodyScale) = buildBlock(
-            u, column, s, pos, headText, headSize, definition, if (showExample) example else null,
-            bs, definitionLines, exampleLines,
+        fun build(bodyScale: Float, withExample: Boolean, definitionCut: Int? = null) = buildBlock(
+            u, column, s, pos, headText, headSize, definition, if (withExample) example else null,
+            bodyScale, definitionCut,
         )
 
-        var block = build()
-        if (block.contentHeight <= bandHeight) return block
+        fun fitsHeight(b: Block) = b.contentHeight <= bandHeight
+        fun linesOk(b: Block, bodyScale: Float) =
+            (b.definition?.layout?.lineCount ?: 0) <= allowedDefinitionLines(bodyScale) &&
+                (b.example?.layout?.lineCount ?: 0) <= EXAMPLE_MAX_LINES
 
-        // (1) Shrink body + example together in 4% steps down to 75%.
-        while (block.contentHeight > bandHeight && bodyScale > BODY_MIN_SCALE + EPS) {
-            bodyScale = max(BODY_MIN_SCALE, bodyScale - BODY_STEP)
-            block = build()
-        }
-
-        // (2) Example to 2 lines, then drop it.
-        if (block.contentHeight > bandHeight && showExample && exampleLines > 2) {
-            exampleLines = 2
-            block = build()
-        }
-        if (block.contentHeight > bandHeight && showExample) {
-            showExample = false
-            block = build()
-            // With the example gone there may be room to give the body back some size.
-            if (block.contentHeight <= bandHeight) {
-                var candidate = 1f
-                while (candidate > bodyScale + EPS) {
-                    val bigger = build(candidate)
-                    if (bigger.contentHeight <= bandHeight) {
-                        bodyScale = candidate
-                        block = bigger
-                        break
-                    }
-                    candidate -= BODY_STEP
-                }
+        // (2) Shrink body + example together; the example is never cut.
+        if (example != null) {
+            for (bodyScale in BODY_SCALES) {
+                val b = build(bodyScale, withExample = true)
+                if (fitsHeight(b) && linesOk(b, bodyScale)) return b
             }
         }
 
-        // (3) Definition: ellipsized at 4 lines already; go to 3.
-        if (block.contentHeight > bandHeight && definitionLines > 3) {
-            definitionLines = 3
-            block = build()
+        // (3) Drop the example; give the body back as much size as fits.
+        for (bodyScale in BODY_SCALES) {
+            val b = build(bodyScale, withExample = false)
+            if (fitsHeight(b) && linesOk(b, bodyScale)) return b
         }
 
-        // (4) Shrink the headword further.
-        while (block.contentHeight > bandHeight && headSize * HEAD_STEP >= absMin) {
+        // (4) Last resorts at the smallest body size.
+        val bodyScale = BODY_MIN_SCALE
+        var definitionCut: Int? = null
+        var block = build(bodyScale, withExample = false)
+        if (!linesOk(block, bodyScale)) {
+            definitionCut = allowedDefinitionLines(bodyScale)
+            block = build(bodyScale, withExample = false, definitionCut)
+        }
+        while (!fitsHeight(block) && headSize * HEAD_STEP >= designFloor) {
             headSize *= HEAD_STEP
-            block = build()
+            block = build(bodyScale, withExample = false, definitionCut)
+        }
+        var lines = block.definition?.layout?.lineCount ?: 0
+        while (!fitsHeight(block) && lines > DEFINITION_MIN_LINES) {
+            lines--
+            definitionCut = lines
+            block = build(bodyScale, withExample = false, definitionCut)
+        }
+        while (!fitsHeight(block) && headSize * HEAD_STEP >= absMin) {
+            headSize *= HEAD_STEP
+            block = build(bodyScale, withExample = false, definitionCut)
         }
         return block
     }
 
+    /** The definition may take a 5th line only once the body has shrunk to ≤ 85%. */
+    private fun allowedDefinitionLines(bodyScale: Float): Int =
+        if (bodyScale <= DEFINITION_EXTRA_LINE_SCALE + EPS) DEFINITION_MAX_LINES + 1 else DEFINITION_MAX_LINES
+
     private fun composeEmpty(u: Float, column: Int, s: Float): Block {
         val head = textItem(
             EMPTY_TITLE, wordPaint(EMPTY_HEAD * u * s), Color.WHITE, column,
-            lineHeight = HEAD_LINE_HEIGHT, maxLines = 2, hyphenate = false, sample = SAMPLE_LOWER,
+            lineHeight = HEAD_LINE_HEIGHT, maxLines = Int.MAX_VALUE, hyphenate = false, sample = SAMPLE_LOWER,
         )
         val message = textItem(
             EMPTY_MESSAGE,
             textPaint(fonts.body, EMPTY_BODY * u * s, BODY_TRACKING), EMPTY_MESSAGE_COLOR, column,
-            lineHeight = DEFINITION_LINE_HEIGHT, maxLines = 3, hyphenate = false, sample = SAMPLE_LOWER,
+            lineHeight = DEFINITION_LINE_HEIGHT, maxLines = Int.MAX_VALUE, hyphenate = false, sample = SAMPLE_LOWER,
         )
         val divider = divider(u)
         return Block(
@@ -299,8 +341,8 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         definition: String?,
         example: String?,
         bodyScale: Float,
-        definitionLines: Int,
-        exampleLines: Int,
+        /** Null: the definition is laid out in full. Otherwise cut at a word boundary to this many lines. */
+        definitionCut: Int?,
     ): Block {
         val items = ArrayList<Item>(5)
         val gaps = ArrayList<Float>(4)
@@ -308,7 +350,7 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         if (pos != null) {
             items += textItem(
                 pos, textPaint(fonts.label, POS_SIZE * u * s, POS_TRACKING), POS_COLOR, column,
-                lineHeight = 1.2f, maxLines = 1, hyphenate = false, sample = SAMPLE_CAPS,
+                lineHeight = 1.2f, maxLines = 1, hyphenate = false, sample = SAMPLE_CAPS, ellipsize = true,
             )
             gaps += GAP_POS_HEAD * u * s
         }
@@ -318,25 +360,37 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         gaps += GAP_HEAD_DIVIDER * u * s
         items += divider(u)
 
+        var definitionItem: TextItem? = null
         if (definition != null) {
             gaps += GAP_DIVIDER_DEFINITION * u * s
-            items += textItem(
-                definition, textPaint(fonts.body, DEFINITION_SIZE * u * s * bodyScale, BODY_TRACKING),
-                DEFINITION_COLOR, column,
-                lineHeight = DEFINITION_LINE_HEIGHT, maxLines = definitionLines, hyphenate = true,
-                sample = SAMPLE_LOWER,
+            val paint = textPaint(fonts.body, DEFINITION_SIZE * u * s * bodyScale, BODY_TRACKING)
+            val text = if (definitionCut != null) {
+                truncateAtWord(definition, paint, column, DEFINITION_LINE_HEIGHT, definitionCut)
+            } else {
+                definition
+            }
+            definitionItem = textItem(
+                text, paint, DEFINITION_COLOR, column,
+                lineHeight = DEFINITION_LINE_HEIGHT, maxLines = Int.MAX_VALUE, hyphenate = true,
+                sample = SAMPLE_LOWER, truncated = text != definition,
             )
+            items += definitionItem
         }
+        var exampleItem: TextItem? = null
         if (example != null) {
             gaps += (if (definition != null) GAP_DEFINITION_EXAMPLE else GAP_DIVIDER_DEFINITION) * u * s
-            items += textItem(
+            exampleItem = textItem(
                 example, textPaint(fonts.example, EXAMPLE_SIZE * u * s * bodyScale, 0f),
                 EXAMPLE_COLOR, column,
-                lineHeight = EXAMPLE_LINE_HEIGHT, maxLines = exampleLines, hyphenate = true,
+                lineHeight = EXAMPLE_LINE_HEIGHT, maxLines = Int.MAX_VALUE, hyphenate = true,
                 sample = SAMPLE_LOWER,
             )
+            items += exampleItem
         }
-        return Block(items, gaps.toFloatArray(), head, headSize, exampleShown = example != null)
+        return Block(
+            items, gaps.toFloatArray(), head, headSize, exampleShown = example != null,
+            definition = definitionItem, example = exampleItem,
+        )
     }
 
     /** Centres the block on 0.50 H, keeping it inside the band when it can't fully fit. */
@@ -376,8 +430,10 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
     }
 
     /**
-     * Fits when every unbreakable token (split at spaces, and after hyphens) is narrower than the
-     * column, so StaticLayout never has to break inside a word, and the result is ≤ 2 lines.
+     * Fits when the actual StaticLayout of the headword (with U+200B break hints after hyphens)
+     * has ≤ 2 lines, every line is within the column, and every line break falls on a token
+     * boundary (after a space or a hyphen), so no word is broken in the middle. Token widths are
+     * checked first as a cheap early exit.
      */
     private fun headwordFits(text: String, size: Float, column: Int): Boolean {
         val paint = wordPaint(size)
@@ -385,15 +441,54 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         for (token in headwordTokens(text)) {
             if (paint.measureText(token) > limit) return false
         }
-        return buildLayout(text, paint, column, HEAD_LINE_HEIGHT, Int.MAX_VALUE, hyphenate = false, ellipsize = false)
-            .lineCount <= HEAD_MAX_LINES
+        val display = withBreakHints(text)
+        val layout = buildLayout(display, paint, column, HEAD_LINE_HEIGHT, Int.MAX_VALUE, hyphenate = false, ellipsize = false)
+        if (layout.lineCount > HEAD_MAX_LINES) return false
+        for (i in 0 until layout.lineCount) {
+            if (layout.getLineWidth(i) > column + 0.5f) return false
+            if (i < layout.lineCount - 1 && !isTokenBoundary(display, layout.getLineEnd(i))) return false
+        }
+        return true
     }
 
     private fun headwordItem(text: String, size: Float, column: Int): TextItem =
         textItem(
-            text, wordPaint(size), Color.WHITE, column,
+            withBreakHints(text), wordPaint(size), Color.WHITE, column,
             lineHeight = HEAD_LINE_HEIGHT, maxLines = HEAD_MAX_LINES, hyphenate = false, sample = SAMPLE_LOWER,
+            ellipsize = true, // safety net only; headwordFits keeps real words from reaching it
         )
+
+    /** True if a line ending at [end] does not split a token: it follows a space, a hyphen or a break hint. */
+    private fun isTokenBoundary(text: CharSequence, end: Int): Boolean {
+        if (end <= 0 || end >= text.length) return true
+        val prev = text[end - 1]
+        return prev.isWhitespace() || prev == ZWSP || prev in BREAKING_HYPHENS || text[end].isWhitespace()
+    }
+
+    /**
+     * Cuts [text] so it fills at most [maxLines] lines ending in "…", always at a word boundary
+     * (never mid-word, never on an automatic hyphen), dropping trailing punctuation before the "…".
+     */
+    private fun truncateAtWord(text: String, paint: TextPaint, column: Int, lineHeight: Float, maxLines: Int): String {
+        fun lines(t: String) =
+            buildLayout(t, paint, column, lineHeight, Int.MAX_VALUE, hyphenate = true, ellipsize = false).lineCount
+        val full = buildLayout(text, paint, column, lineHeight, Int.MAX_VALUE, hyphenate = true, ellipsize = false)
+        if (full.lineCount <= maxLines) return text
+        val end = full.getLineEnd(maxLines - 1)
+        var cut = text.substring(0, end)
+        // The line may end inside a hyphenated word: back up to the previous space.
+        if (end < text.length && !text[end].isWhitespace() && !cut.last().isWhitespace()) {
+            val space = cut.indexOfLast { it.isWhitespace() }
+            cut = if (space > 0) cut.substring(0, space) else cut
+        }
+        while (true) {
+            cut = cut.trimEnd()
+            val candidate = cut.trimEnd(*TRAILING_PUNCTUATION) + ELLIPSIS
+            val space = cut.indexOfLast { it.isWhitespace() }
+            if (space <= 0 || lines(candidate) <= maxLines) return candidate
+            cut = cut.substring(0, space)
+        }
+    }
 
     private fun wordPaint(size: Float): TextPaint = textPaint(fonts.word, size, HEAD_TRACKING)
 
@@ -418,9 +513,11 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         maxLines: Int,
         hyphenate: Boolean,
         sample: String,
+        ellipsize: Boolean = false,
+        truncated: Boolean = false,
     ): TextItem {
         paint.color = color
-        val layout = buildLayout(text, paint, column, lineHeight, maxLines, hyphenate, ellipsize = true)
+        val layout = buildLayout(text, paint, column, lineHeight, maxLines, hyphenate, ellipsize)
         paint.getTextBounds(sample, 0, sample.length, bounds)
         val ascender = -bounds.top.toFloat()
         paint.getTextBounds(SAMPLE_DESCENDERS, 0, SAMPLE_DESCENDERS.length, bounds)
@@ -428,7 +525,7 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         val last = layout.lineCount - 1
         val inkTop = layout.getLineBaseline(0) - ascender
         val inkBottom = layout.getLineBaseline(max(0, last)) + descender
-        return TextItem(layout, paint, color, inkTop, inkBottom)
+        return TextItem(layout, paint, color, inkTop, inkBottom, truncated)
     }
 
     /**
@@ -472,7 +569,7 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
 
         // Fractions of the reference width
         private const val COLUMN_FRACTION = 0.80f
-        private const val POS_SIZE = 0.026f
+        private const val POS_SIZE = 0.030f
         private const val HEAD_TARGET = 0.178f
         private const val HEAD_FLOOR = 0.080f
         private const val HEAD_ABS_MIN = 0.030f
@@ -499,13 +596,26 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
 
         private const val HEAD_MAX_LINES = 2
         private const val DEFINITION_MAX_LINES = 4
+        private const val DEFINITION_MIN_LINES = 3
         private const val EXAMPLE_MAX_LINES = 3
+        /** At or below this body scale the definition may use one extra (5th) line. */
+        private const val DEFINITION_EXTRA_LINE_SCALE = 0.85f
 
         // Fit steps
         private const val HEAD_STEP = 0.97f
         private const val BODY_STEP = 0.04f
         private const val BODY_MIN_SCALE = 0.75f
         private const val EPS = 0.0001f
+
+        /** Body + example scales tried in order: 100%, 96%, … 76%, 75%. */
+        private val BODY_SCALES: List<Float> = buildList {
+            var i = 0
+            while (1f - i * BODY_STEP > BODY_MIN_SCALE + EPS) {
+                add(1f - i * BODY_STEP)
+                i++
+            }
+            add(BODY_MIN_SCALE)
+        }
 
         private const val MIN_SCALE = 0.5f
         private const val MAX_SCALE = 2.0f
@@ -526,8 +636,31 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         internal const val EMPTY_TITLE = "vocab wall"
         internal const val EMPTY_MESSAGE = "Open the app to connect your word list."
 
+        private const val ZWSP = '\u200B'
+        private const val ELLIPSIS = "\u2026"
+        private val TRAILING_PUNCTUATION = charArrayOf(',', ';', ':', '.', '-', '\u2013', '\u2014')
+
+        /** Hyphens after which the headword may break. U+2011 (non-breaking hyphen) is excluded on purpose. */
+        private val BREAKING_HYPHENS = charArrayOf('-', '\u2010')
+
         private val WHITESPACE = Regex("\\s+")
-        private val AFTER_HYPHEN = Regex("(?<=[-\u2010\u2011])")
+        private val AFTER_HYPHEN = Regex("(?<=[-\u2010])")
+
+        /**
+         * StaticLayout with hyphenation off does not reliably treat '-' as a break opportunity and
+         * may break mid-word instead. A zero-width space after each hyphen makes the break legal
+         * exactly there; it has no advance and draws nothing.
+         */
+        internal fun withBreakHints(text: String): String {
+            val sb = StringBuilder(text.length + 4)
+            for (c in text) {
+                sb.append(c)
+                if (c in BREAKING_HYPHENS) sb.append(ZWSP)
+            }
+            return sb.toString()
+        }
+
+        internal fun stripBreakHints(text: String): String = text.replace(ZWSP.toString(), "")
 
         /** Tokens StaticLayout may not break inside: words split at spaces and after hyphens. */
         internal fun headwordTokens(text: String): List<String> =

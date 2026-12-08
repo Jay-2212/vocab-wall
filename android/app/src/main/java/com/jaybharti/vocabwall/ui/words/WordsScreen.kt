@@ -60,7 +60,6 @@ import com.jaybharti.vocabwall.ui.theme.VocabColors
 
 private const val KNOWN_ALPHA = 0.55f
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WordsScreen(
     onBack: () -> Unit,
@@ -68,6 +67,29 @@ fun WordsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val filter by viewModel.currentFilter.collectAsStateWithLifecycle()
+    WordsContent(
+        state = state,
+        filter = filter,
+        query = viewModel.query,
+        onQueryChange = viewModel::onQueryChange,
+        onSelectFilter = viewModel::setFilter,
+        onToggleKnown = viewModel::toggleKnown,
+        onBack = onBack,
+    )
+}
+
+/** Stateless Words list. Used by [WordsScreen] and by UI screenshot tests. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WordsContent(
+    state: WordsUiState,
+    filter: WordFilter,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSelectFilter: (WordFilter) -> Unit,
+    onToggleKnown: (WordEntity) -> Unit,
+    onBack: () -> Unit,
+) {
     val focus = LocalFocusManager.current
 
     Scaffold(
@@ -98,8 +120,8 @@ fun WordsScreen(
                 .padding(top = padding.calculateTopPadding()),
         ) {
             SearchField(
-                value = viewModel.query,
-                onValueChange = viewModel::onQueryChange,
+                value = query,
+                onValueChange = onQueryChange,
                 onSearch = { focus.clearFocus() },
                 modifier = Modifier.padding(horizontal = PagePadding),
             )
@@ -107,7 +129,7 @@ fun WordsScreen(
             FilterRow(
                 selected = filter,
                 state = state,
-                onSelect = viewModel::setFilter,
+                onSelect = onSelectFilter,
             )
             Spacer(Modifier.height(4.dp))
 
@@ -117,9 +139,9 @@ fun WordsScreen(
                     val (title, body) = when {
                         state.allCount == 0 ->
                             stringResource(R.string.ui_words_empty_title) to stringResource(R.string.ui_words_empty_body)
-                        viewModel.query.isNotBlank() ->
+                        query.isNotBlank() ->
                             stringResource(R.string.ui_words_no_match_title) to
-                                stringResource(R.string.ui_words_no_match_body, viewModel.query.trim())
+                                stringResource(R.string.ui_words_no_match_body, query.trim())
                         filter == WordFilter.Known ->
                             stringResource(R.string.ui_words_empty_title) to stringResource(R.string.ui_words_none_known)
                         else ->
@@ -141,7 +163,7 @@ fun WordsScreen(
                     ),
                 ) {
                     items(items = state.items, key = { it.id }) { word ->
-                        WordRow(word = word, onToggle = { viewModel.toggleKnown(word) })
+                        WordRow(word = word, onToggle = { onToggleKnown(word) })
                         HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }

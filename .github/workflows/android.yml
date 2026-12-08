@@ -55,6 +55,19 @@ jobs:
           path: android/app/build/reports/tests/
           if-no-files-found: warn
 
+      # App UI screenshots for visual review. Opt-in (-PuiShots) and non-blocking: a failure here never stops the release.
+      - name: UI screenshots
+        continue-on-error: true
+        run: ./gradlew --no-daemon testDebugUnitTest -PuiShots --tests '*UiScreenshotTest*'
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: android/app/build/ui-screenshots/
+          if-no-files-found: warn
+
       - name: Decode release keystore (if configured)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

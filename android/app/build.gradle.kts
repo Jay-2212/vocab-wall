@@ -91,6 +91,14 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
+// UI screenshot tests (ui/UiScreenshotTest) are opt-in so they never block the release build.
+// Run them with: ./gradlew testDebugUnitTest -PuiShots --tests '*UiScreenshotTest*'
+tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("uiShots")) {
+        exclude("**/UiScreenshotTest*")
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
@@ -125,4 +133,9 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.work.testing)
+
+    // Compose UI screenshot tests on Robolectric (versions from the Compose BOM, 2024.12.01 -> ui 1.7.6).
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

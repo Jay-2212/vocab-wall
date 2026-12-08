@@ -50,6 +50,34 @@ fun ConnectionFields(
     modifier: Modifier = Modifier,
     extraAction: (@Composable () -> Unit)? = null,
 ) {
+    ConnectionFields(
+        url = form.url,
+        token = form.token,
+        tokenVisible = form.tokenVisible,
+        status = form.status,
+        onUrlChange = form::onUrlChange,
+        onTokenChange = form::onTokenChange,
+        onToggleTokenVisible = form::toggleTokenVisible,
+        onTest = form::test,
+        modifier = modifier,
+        extraAction = extraAction,
+    )
+}
+
+/** Stateless form of [ConnectionFields]; used by the form-backed overload and by UI screenshot tests. */
+@Composable
+internal fun ConnectionFields(
+    url: String,
+    token: String,
+    tokenVisible: Boolean,
+    status: TestStatus,
+    onUrlChange: (String) -> Unit,
+    onTokenChange: (String) -> Unit,
+    onToggleTokenVisible: () -> Unit,
+    onTest: () -> Unit,
+    modifier: Modifier = Modifier,
+    extraAction: (@Composable () -> Unit)? = null,
+) {
     val focus = LocalFocusManager.current
     val context = LocalContext.current
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -64,8 +92,8 @@ fun ConnectionFields(
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
-            value = form.url,
-            onValueChange = form::onUrlChange,
+            value = url,
+            onValueChange = onUrlChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.ui_field_url)) },
             placeholder = {
@@ -82,23 +110,23 @@ fun ConnectionFields(
         )
 
         OutlinedTextField(
-            value = form.token,
-            onValueChange = form::onTokenChange,
+            value = token,
+            onValueChange = onTokenChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.ui_field_token)) },
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
             colors = fieldColors,
             textStyle = MaterialTheme.typography.bodyLarge,
-            visualTransformation = if (form.tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            visualTransformation = if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             trailingIcon = {
-                IconButton(onClick = form::toggleTokenVisible) {
+                IconButton(onClick = onToggleTokenVisible) {
                     Icon(
-                        imageVector = if (form.tokenVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        imageVector = if (tokenVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                         contentDescription = stringResource(
-                            if (form.tokenVisible) R.string.ui_hide_token else R.string.ui_show_token,
+                            if (tokenVisible) R.string.ui_hide_token else R.string.ui_show_token,
                         ),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -114,11 +142,11 @@ fun ConnectionFields(
             SecondaryButton(
                 onClick = {
                     focus.clearFocus()
-                    form.test()
+                    onTest()
                 },
-                enabled = form.status != TestStatus.Running,
+                enabled = status != TestStatus.Running,
             ) {
-                if (form.status == TestStatus.Running) {
+                if (status == TestStatus.Running) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
@@ -131,7 +159,6 @@ fun ConnectionFields(
             extraAction?.invoke()
         }
 
-        val status = form.status
         AnimatedVisibility(visible = status != TestStatus.Idle, enter = fadeIn(), exit = fadeOut()) {
             Text(
                 text = status.message(context).orEmpty(),
