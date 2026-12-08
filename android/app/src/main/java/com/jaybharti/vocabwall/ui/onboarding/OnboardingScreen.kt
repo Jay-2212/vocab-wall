@@ -130,7 +130,8 @@ fun OnboardingScreen(
                 .fillMaxWidth()
                 .padding(horizontal = PagePadding, vertical = 16.dp),
         ) {
-            AnimatedVisibility(
+            // Fully qualified: inside this Box the ColumnScope overload would otherwise be picked.
+            androidx.compose.animation.AnimatedVisibility(
                 visible = page > PAGE_HERO,
                 modifier = Modifier.align(Alignment.CenterStart),
                 enter = fadeIn(),
