@@ -38,7 +38,15 @@ button{background:#fff;color:#000;border:0;border-radius:999px;padding:12px 18px
 
 /** Public: redeems a single-use code and shows the server URL and token once. */
 export async function redeemPairCode(request: Request, env: Env, code: string): Promise<Response> {
-  if (request.method !== "GET") return new Response("method not allowed", { status: 405 });
+  if (request.method === "GET" || request.method === "HEAD") {
+    // Link previews fetch with GET, so GET never uses up the code.
+    const live = await env.DB.prepare("SELECT code FROM pair_codes WHERE code = ? AND used = 0 AND expires_at > ?")
+      .bind(code, Date.now()).first();
+    if (!live) return page(`<h1>Link expired</h1><p>This setup link has already been used or has expired. Ask Hark for a new one.</p>`, 410);
+    return page(`<h1>Vocab Wall</h1><p>Tap to reveal your server URL and token. They can be revealed only once.</p>
+<form method="post"><button type="submit">Reveal</button></form>`);
+  }
+  if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
   const row = await env.DB.prepare(
     "UPDATE pair_codes SET used = 1 WHERE code = ? AND used = 0 AND expires_at > ? RETURNING code",
   ).bind(code, Date.now()).first();
