@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS pair_codes (
+  code TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);

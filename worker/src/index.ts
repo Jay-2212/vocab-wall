@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import { createServer } from "./mcp";
 import { AddWordsInput, KnownBody, WordInput, formatIssues } from "./validate";
 import { scoreWord } from "./weights";
+import { createPairCode, redeemPairCode } from "./pair";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 
@@ -47,6 +48,10 @@ async function handleMcp(request: Request, env: Env, ctx: ExecutionContext): Pro
 }
 
 async function handleApi(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === "/api/pair") {
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    return createPairCode(env);
+  }
   if (path === "/api/words") {
     if (request.method === "GET") return getWords(request, env);
     if (request.method === "POST") return postWords(request, env);
@@ -112,6 +117,9 @@ export default {
         if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET");
         return json({ name: "vocab-wall", ok: true, mcp: "/mcp" });
       }
+
+      const pm = /^\/pair\/([A-Z0-9]{10})$/.exec(path);
+      if (pm) return await redeemPairCode(request, env, pm[1]!);
 
       const isMcp = path === "/mcp";
       const isApi = path === "/api" || path.startsWith("/api/");
