@@ -156,6 +156,7 @@ internal fun HomeContent(
     onOpenAbout: () -> Unit,
     connectionFields: @Composable () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    tickSyncStatus: Boolean = true,
 ) {
     val context = LocalContext.current
     val snackbar = snackbarHostState
@@ -273,7 +274,7 @@ internal fun HomeContent(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
-                SyncStatusLine(settings = settings, syncing = syncing)
+                SyncStatusLine(settings = settings, syncing = syncing, tick = tickSyncStatus)
                 SecondaryButton(
                     onClick = onMarkKnown,
                     enabled = preview.word != null,
@@ -396,11 +397,12 @@ private fun LabeledSlider(
 }
 
 @Composable
-private fun SyncStatusLine(settings: Settings, syncing: Boolean) {
+private fun SyncStatusLine(settings: Settings, syncing: Boolean, tick: Boolean) {
     val context = LocalContext.current
-    // Re-evaluate "2 min ago" every 30 s while the screen is shown.
+    // Re-evaluate "2 min ago" every 30 s while the screen is shown (off in UI screenshot tests).
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(tick) {
+        if (!tick) return@LaunchedEffect
         while (true) {
             delay(30_000L)
             now = System.currentTimeMillis()

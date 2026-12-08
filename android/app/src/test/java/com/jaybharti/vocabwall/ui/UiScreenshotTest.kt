@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
@@ -28,6 +29,7 @@ import com.jaybharti.vocabwall.ui.onboarding.OnboardingContent
 import com.jaybharti.vocabwall.ui.onboarding.PAGE_CONNECT
 import com.jaybharti.vocabwall.ui.onboarding.PAGE_HERO
 import com.jaybharti.vocabwall.ui.onboarding.PAGE_WALLPAPER
+import com.jaybharti.vocabwall.ui.preview.LocalPreviewSync
 import com.jaybharti.vocabwall.ui.theme.VocabWallTheme
 import com.jaybharti.vocabwall.ui.words.WordFilter
 import com.jaybharti.vocabwall.ui.words.WordsContent
@@ -66,7 +68,7 @@ class UiScreenshotTest {
     @Before
     fun setUp() {
         outDir.mkdirs()
-        // Manual clock: the hero preview and the sync-status line contain delay loops that must not stall idling.
+        // Manual clock: nothing advances unless settle() advances it, so no animation can keep the UI busy.
         compose.mainClock.autoAdvance = false
     }
 
@@ -196,6 +198,7 @@ class UiScreenshotTest {
             onMarkKnown = {},
             onOpenWords = {},
             onOpenAbout = {},
+            tickSyncStatus = false,
             connectionFields = {
                 ConnectionFields(
                     url = settings.workerUrl,
@@ -262,43 +265,51 @@ class UiScreenshotTest {
         beforeCapture: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
-        compose.setContent { VocabWallTheme { content() } }
+        val started = System.nanoTime()
+        // LocalPreviewSync: previews render on the composition thread with no fade, so nothing waits on
+        // Dispatchers.Default or on animation frames the manual clock never produces.
+        compose.setContent {
+            CompositionLocalProvider(LocalPreviewSync provides true) {
+                VocabWallTheme { content() }
+            }
+        }
         settle()
         beforeCapture()
         settle()
 
-        val bitmap = capture()
+        val bitmap = capture(name)
         val file = File(outDir, name)
         FileOutputStream(file).use { out -> assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) }
-        println("UI screenshot: ${file.absolutePath} (${bitmap.width}x${bitmap.height})")
+        val ms = (System.nanoTime() - started) / 1_000_000
+        println("UI screenshot: ${file.absolutePath} (${bitmap.width}x${bitmap.height}, ${ms} ms)")
 
         assertTrue("$name was not written", file.exists() && file.length() > 2_000)
         assertDark(name, bitmap)
     }
 
     /**
-     * Advances the manual clock past enter fades (600 ms) and gives the off-main-thread
-     * wallpaper preview render time to finish and recompose.
+     * Advances the manual clock by a fixed 1.2 s in frame-sized steps: past the 600 ms fades, the pager
+     * dot springs and the first layout pass that gives the preview its size. Nothing in the screens loops
+     * here (hero cycling, sync-status ticker and preview fades are off), so each waitForIdle returns.
      */
     private fun settle() {
-        repeat(25) {
-            compose.mainClock.advanceTimeBy(100L)
+        repeat(SETTLE_STEPS) {
+            compose.mainClock.advanceTimeBy(STEP_MS)
             compose.waitForIdle()
-            Thread.sleep(80L)
         }
-        compose.mainClock.advanceTimeBy(100L)
-        compose.waitForIdle()
     }
 
     /** Compose capture first; if PixelCopy is unavailable, draw the window's decor view instead. */
-    private fun capture(): Bitmap = try {
+    private fun capture(name: String): Bitmap = try {
         compose.onRoot().captureToImage().asAndroidBitmap()
     } catch (e: Throwable) {
-        println("captureToImage failed (${e.javaClass.simpleName}: ${e.message}); falling back to decorView.draw")
-        compose.runOnIdle {
+        println("$name: captureToImage failed (${e.javaClass.simpleName}: ${e.message}); falling back to decorView.draw")
+        var out: Bitmap? = null
+        compose.runOnUiThread {
             val view = compose.activity.window.decorView
-            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            out = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
         }
+        checkNotNull(out) { "$name: decorView fallback produced no bitmap" }
     }
 
     /** No white screens: the left page margin is black and bright pixels stay a small part of the frame. */
@@ -325,4 +336,9 @@ class UiScreenshotTest {
     }
 
     private fun luma(c: Int): Int = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+
+    private companion object {
+        const val SETTLE_STEPS = 75
+        const val STEP_MS = 16L
+    }
 }

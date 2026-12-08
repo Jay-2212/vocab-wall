@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
@@ -63,14 +64,27 @@ internal object PreviewRendering {
     private val mutex = Mutex()
     @Volatile private var renderer: WallpaperRenderer? = null
 
+    private fun rendererFor(context: Context): WallpaperRenderer =
+        renderer ?: synchronized(this) {
+            renderer ?: WallpaperRenderer(Typefaces.get(context.applicationContext)).also { renderer = it }
+        }
+
     suspend fun render(context: Context, word: RenderWord?, fontScale: Float, width: Int, height: Int): Bitmap =
         withContext(Dispatchers.Default) {
-            mutex.withLock {
-                val r = renderer ?: WallpaperRenderer(Typefaces.get(context.applicationContext)).also { renderer = it }
-                r.renderBitmap(width, height, word, fontScale)
-            }
+            mutex.withLock { rendererFor(context).renderBitmap(width, height, word, fontScale) }
         }
+
+    /** Renders on the calling thread. Only for [LocalPreviewSync] (UI screenshot tests). */
+    fun renderNow(context: Context, word: RenderWord?, fontScale: Float, width: Int, height: Int): Bitmap =
+        rendererFor(context).renderBitmap(width, height, word, fontScale)
 }
+
+/**
+ * Test-only switch. When true, [WallpaperPreview] renders its bitmap synchronously during composition
+ * and skips the word-change fade, so Robolectric screenshot tests need no background threads or
+ * animation frames. The app never provides it, so the default (false) keeps the async render.
+ */
+internal val LocalPreviewSync = staticCompositionLocalOf { false }
 
 /**
  * Phone-shaped live preview (9 : 19.5, 32 dp corners, 1 dp outline) of the wallpaper renderer.
@@ -113,25 +127,34 @@ fun WallpaperPreview(
             .then(clickModifier)
             .semantics(mergeDescendants = true) { this.contentDescription = contentDescription },
     ) {
-        AnimatedContent(
-            targetState = PreviewKey(word, ready),
-            transitionSpec = {
-                fadeIn(
-                    animationSpec = tween(
-                        durationMillis = VocabMotion.FADE_IN_MS,
-                        delayMillis = VocabMotion.FADE_OUT_MS,
-                        easing = VocabMotion.EaseOutCubic,
-                    ),
-                ) togetherWith fadeOut(
-                    animationSpec = tween(durationMillis = VocabMotion.FADE_OUT_MS, easing = LinearEasing),
-                )
-            },
-            label = "wallpaper-preview",
-        ) { key ->
-            if (key.ready) {
-                PreviewBitmap(word = key.word, fontScale = fontScale, frameSize = sizePx)
+        if (LocalPreviewSync.current) {
+            // Test path: static frame, no fade, no background render.
+            if (ready) {
+                PreviewBitmapSync(word = word, fontScale = fontScale, frameSize = sizePx)
             } else {
                 Box(Modifier.fillMaxSize())
+            }
+        } else {
+            AnimatedContent(
+                targetState = PreviewKey(word, ready),
+                transitionSpec = {
+                    fadeIn(
+                        animationSpec = tween(
+                            durationMillis = VocabMotion.FADE_IN_MS,
+                            delayMillis = VocabMotion.FADE_OUT_MS,
+                            easing = VocabMotion.EaseOutCubic,
+                        ),
+                    ) togetherWith fadeOut(
+                        animationSpec = tween(durationMillis = VocabMotion.FADE_OUT_MS, easing = LinearEasing),
+                    )
+                },
+                label = "wallpaper-preview",
+            ) { key ->
+                if (key.ready) {
+                    PreviewBitmap(word = key.word, fontScale = fontScale, frameSize = sizePx)
+                } else {
+                    Box(Modifier.fillMaxSize())
+                }
             }
         }
     }
@@ -158,6 +181,33 @@ private fun PreviewBitmap(word: RenderWord?, fontScale: Float, frameSize: IntSiz
         }
     }
 
+    PreviewImage(image)
+}
+
+/** Same output as [PreviewBitmap], rendered on the composition thread (see [LocalPreviewSync]). */
+@Composable
+private fun PreviewBitmapSync(word: RenderWord?, fontScale: Float, frameSize: IntSize) {
+    val context = LocalContext.current
+    val targetW = frameSize.width.coerceAtMost(MAX_PREVIEW_WIDTH_PX)
+    val targetH = if (targetW > 0) (targetW / PHONE_ASPECT).roundToInt() else 0
+
+    val image = remember(word, fontScale, targetW, targetH) {
+        if (targetW <= 0 || targetH <= 0) {
+            null
+        } else {
+            try {
+                PreviewRendering.renderNow(context, word, fontScale, targetW, targetH).asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    PreviewImage(image)
+}
+
+@Composable
+private fun PreviewImage(image: ImageBitmap?) {
     Box(Modifier.fillMaxSize()) {
         image?.let {
             Image(

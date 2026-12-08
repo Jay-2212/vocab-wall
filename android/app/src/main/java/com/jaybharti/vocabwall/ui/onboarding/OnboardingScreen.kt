@@ -54,6 +54,7 @@ import com.jaybharti.vocabwall.ui.components.PageDots
 import com.jaybharti.vocabwall.ui.components.PagePadding
 import com.jaybharti.vocabwall.ui.components.PrimaryButton
 import com.jaybharti.vocabwall.ui.components.rememberIsWallpaperActive
+import com.jaybharti.vocabwall.ui.preview.LocalPreviewSync
 import com.jaybharti.vocabwall.ui.preview.WallpaperPreview
 import com.jaybharti.vocabwall.ui.theme.VocabColors
 import kotlinx.coroutines.delay
@@ -138,7 +139,7 @@ internal fun OnboardingContent(
                 .fillMaxWidth(),
         ) { index ->
             when (index) {
-                PAGE_HERO -> HeroPage(active = animateSamples && page == PAGE_HERO)
+                PAGE_HERO -> HeroPage(active = animateSamples && !LocalPreviewSync.current && page == PAGE_HERO)
                 PAGE_CONNECT -> ConnectPage(connectionFields)
                 else -> WallpaperPage()
             }
