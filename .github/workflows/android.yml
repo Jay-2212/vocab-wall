@@ -58,6 +58,7 @@ jobs:
       # App UI screenshots for visual review. Opt-in (-PuiShots) and non-blocking: a failure here never stops the release.
       - name: UI screenshots
         continue-on-error: true
+        timeout-minutes: 8
         run: ./gradlew --no-daemon testDebugUnitTest -PuiShots --tests '*UiScreenshotTest*'
 
       - name: Upload UI screenshots

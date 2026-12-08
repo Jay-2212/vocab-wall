@@ -96,6 +96,10 @@ ksp {
 tasks.withType<Test>().configureEach {
     if (!project.hasProperty("uiShots")) {
         exclude("**/UiScreenshotTest*")
+    } else {
+        // Hard cap so a stuck Compose idling wait can never hang CI.
+        timeout.set(java.time.Duration.ofMinutes(6))
+        testLogging { events("passed", "failed", "skipped", "standard_out") }
     }
 }
 
