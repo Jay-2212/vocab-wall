@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings owned by the UI layer. Every name is prefixed with ui_ so it can never collide with strings.xml (CORE). -->
+<resources>
+    <!-- Common -->
+    <string name="ui_back">Back</string>
+    <string name="ui_next">Next</string>
+    <string name="ui_skip">Skip</string>
+    <string name="ui_done">Done</string>
+    <string name="ui_undo">Undo</string>
+    <string name="ui_brand">vocab wall</string>
+
+    <!-- Onboarding -->
+    <string name="ui_onb_hero_title">Words that find you</string>
+    <string name="ui_onb_hero_subtitle">One word at a time, set quietly on your home screen.</string>
+    <string name="ui_onb_connect_overline">Step 2 of 3</string>
+    <string name="ui_onb_connect_title">Connect your word list</string>
+    <string name="ui_onb_connect_subtitle">Paste your Worker URL and the Vocab Wall token. Both are stored encrypted on this phone. You can do this later in Settings.</string>
+    <string name="ui_onb_wallpaper_overline">Step 3 of 3</string>
+    <string name="ui_onb_wallpaper_title">Make it your wallpaper</string>
+    <string name="ui_onb_wallpaper_subtitle">Choose Vocab Wall, then Home screen or Home and lock screens. A new word appears every time you turn on the screen.</string>
+    <string name="ui_onb_page_cd">Page %1$d of %2$d</string>
+
+    <!-- Connection -->
+    <string name="ui_field_url">Worker URL</string>
+    <string name="ui_field_url_placeholder">https://your-worker.workers.dev</string>
+    <string name="ui_field_token">Token</string>
+    <string name="ui_show_token">Show token</string>
+    <string name="ui_hide_token">Hide token</string>
+    <string name="ui_test_connection">Test connection</string>
+    <string name="ui_save_connection">Save</string>
+    <string name="ui_testing">Testing…</string>
+    <string name="ui_test_ok_empty">Connected. Your list is empty for now.</string>
+    <string name="ui_test_invalid_url">Enter the full https:// address of your Worker.</string>
+    <string name="ui_test_missing_token">Paste the Vocab Wall token.</string>
+    <string name="ui_test_unauthorized">Connected, but that token was not accepted.</string>
+    <string name="ui_test_network">Could not reach the Worker. Check the URL and your connection.</string>
+    <string name="ui_connection_saved">Connection saved. Syncing…</string>
+    <plurals name="ui_test_ok">
+        <item quantity="one">Connected. %1$d word is waiting.</item>
+        <item quantity="other">Connected. %1$d words are waiting.</item>
+    </plurals>
+
+    <!-- Home -->
+    <string name="ui_home_title">Vocab Wall</string>
+    <string name="ui_home_overline">Today on your wall</string>
+    <string name="ui_preview_hint">Tap the preview for the next word</string>
+    <string name="ui_preview_cd">Wallpaper preview: %1$s</string>
+    <string name="ui_preview_empty_cd">Wallpaper preview: no words yet</string>
+    <string name="ui_section_wallpaper">Wallpaper</string>
+    <string name="ui_section_connection">Connection</string>
+    <string name="ui_section_more">More</string>
+    <string name="ui_interval">Rotation interval</string>
+    <string name="ui_interval_value">%1$d min</string>
+    <string name="ui_font_size">Font size</string>
+    <string name="ui_font_value">%1$d%%</string>
+    <string name="ui_set_wallpaper">Set as wallpaper</string>
+    <string name="ui_sync_now">Sync now</string>
+    <string name="ui_syncing">Syncing…</string>
+    <string name="ui_mark_known">Mark current word known</string>
+    <string name="ui_marked_known">“%1$s” marked known</string>
+    <string name="ui_sync_never">Not synced yet</string>
+    <string name="ui_sync_status">Synced %1$s · %2$s</string>
+    <string name="ui_sync_failed">Last sync failed: %1$s</string>
+    <string name="ui_sync_failed_generic">Last sync failed</string>
+    <string name="ui_not_configured">Connect your word list to start syncing.</string>
+    <string name="ui_connect_first">Connect your word list first.</string>
+    <string name="ui_wallpaper_active">Vocab Wall is your wallpaper</string>
+    <string name="ui_link_words">Words</string>
+    <string name="ui_link_about">About</string>
+    <plurals name="ui_word_count">
+        <item quantity="one">%1$d word</item>
+        <item quantity="other">%1$d words</item>
+    </plurals>
+
+    <!-- Relative time -->
+    <string name="ui_time_just_now">just now</string>
+    <string name="ui_time_minutes">%1$d min ago</string>
+    <string name="ui_time_hours">%1$d h ago</string>
+    <string name="ui_time_days">%1$d d ago</string>
+
+    <!-- Words -->
+    <string name="ui_words_title">Words</string>
+    <string name="ui_search_hint">Search words or definitions</string>
+    <string name="ui_clear_search">Clear search</string>
+    <string name="ui_filter_all">All</string>
+    <string name="ui_filter_learning">Learning</string>
+    <string name="ui_filter_known">Known</string>
+    <string name="ui_filter_label">%1$s · %2$d</string>
+    <string name="ui_words_empty_title">No words yet</string>
+    <string name="ui_words_empty_body">Ask an agent to add words through the Vocab Wall MCP server, then tap Sync now on the home screen.</string>
+    <string name="ui_words_no_match_title">No matches</string>
+    <string name="ui_words_no_match_body">Nothing matches “%1$s” here. Try another spelling or filter.</string>
+    <string name="ui_words_none_known">No known words yet. Tap the circle on a word once you have it.</string>
+    <string name="ui_words_none_learning">Every word is marked known. Nicely done.</string>
+    <string name="ui_mark_known_cd">Mark %1$s as known</string>
+    <string name="ui_mark_learning_cd">Mark %1$s as learning</string>
+
+    <!-- About -->
+    <string name="ui_about_title">About</string>
+    <string name="ui_about_blurb">Vocab Wall puts one exam-grade word at a time on your home screen: pure black, a white serif headword and a quiet grey definition. AI agents add words through a remote MCP server; this phone syncs them and rotates a new one on every screen-on and every few minutes.</string>
+    <string name="ui_about_build_overline">How it was built</string>
+    <string name="ui_about_build_note">Code generated by Kiro (Opus) from specs, steering and prompts written by Hark; Hark orchestrated, reviewed, deployed and made the icon.</string>
+    <string name="ui_about_fonts_overline">Fonts</string>
+    <string name="ui_about_font_cormorant">Cormorant Garamond</string>
+    <string name="ui_about_font_manrope">Manrope</string>
+    <string name="ui_about_font_license">SIL Open Font License 1.1</string>
+    <string name="ui_about_libraries_overline">Open-source libraries</string>
+    <string name="ui_about_license_apache">Apache License 2.0</string>
+    <string name="ui_about_version_overline">Version</string>
+
+    <!-- Set wallpaper -->
+    <string name="ui_wallpaper_picker_unavailable">This phone has no live wallpaper picker. Open Settings › Wallpaper and choose Vocab Wall.</string>
+</resources>

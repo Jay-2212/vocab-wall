@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One look only: pure black AMOLED. No light colours are used for any window or bar background. -->
+<resources>
+    <color name="vw_black">#FF000000</color>
+    <color name="vw_on_black">#FFEDEDED</color>
+    <color name="vw_grey">#FF8A8A8A</color>
+</resources>

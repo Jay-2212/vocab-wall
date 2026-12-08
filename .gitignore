@@ -1,0 +1,27 @@
+# Secrets — never commit
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.pem
+secrets/
+# Wrangler / Node
+.wrangler/
+node_modules/
+worker/dist/
+# Android / Gradle
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.iml
+.idea/
+.DS_Store

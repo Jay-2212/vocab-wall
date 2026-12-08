@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CORE strings. UI strings live in strings_ui.xml (all prefixed ui_). -->
+<resources>
+    <string name="app_name">Vocab Wall</string>
+    <string name="wallpaper_label">Vocab Wall</string>
+    <string name="wallpaper_description">One word at a time, on pure black.</string>
+</resources>

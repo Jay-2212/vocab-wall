@@ -1,0 +1,16 @@
+name = "vocab-wall"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# The bearer token is NOT configured here. Set it with:
+#   npx wrangler secret put MCP_TOKEN
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vocab-wall"
+database_id = "51b2b614-bee5-44bf-b505-254d2e3bba40"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true

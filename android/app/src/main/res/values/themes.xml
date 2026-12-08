@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- App theme: always dark, pure black window and system bars (no white flash). -->
+    <style name="Theme.VocabWall" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/vw_black</item>
+        <item name="android:colorBackground">@color/vw_black</item>
+        <item name="android:colorPrimary">@color/vw_black</item>
+        <item name="android:colorPrimaryDark">@color/vw_black</item>
+        <item name="android:colorAccent">@color/vw_on_black</item>
+        <item name="android:textColorPrimary">@color/vw_on_black</item>
+        <item name="android:textColorSecondary">@color/vw_grey</item>
+        <item name="android:statusBarColor">@color/vw_black</item>
+        <item name="android:navigationBarColor">@color/vw_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- Splash: black background, white serif mark, then hand off to the app theme. -->
+    <style name="Theme.VocabWall.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/vw_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.VocabWall</item>
+        <!-- Don't override android:windowBackground here: below API 31 the compat library draws the splash with it. -->
+        <item name="android:statusBarColor">@color/vw_black</item>
+        <item name="android:navigationBarColor">@color/vw_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+
+</resources>
