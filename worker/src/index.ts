@@ -3,7 +3,7 @@ import { isAuthorized, unauthorized } from "./auth";
 import * as db from "./db";
 import type { Env } from "./env";
 import { createServer } from "./mcp";
-import { AddWordsInput, KnownBody, WordInput, formatIssues } from "./validate";
+import { AddTipsInput, AddWordsInput, KindParam, KnownBody, TipInput, WordInput, formatIssues, type Kind } from "./validate";
 import { scoreWord } from "./weights";
 import { createPairCode, redeemPairCode } from "./pair";
 
@@ -57,6 +57,10 @@ async function handleApi(request: Request, env: Env, path: string): Promise<Resp
     if (request.method === "POST") return postWords(request, env);
     return methodNotAllowed("GET, POST");
   }
+  if (path === "/api/tips") {
+    if (request.method === "POST") return postTips(request, env);
+    return methodNotAllowed("POST");
+  }
   const m = /^\/api\/words\/(\d+)\/(known|shown)$/.exec(path);
   if (m) {
     if (request.method !== "POST") return methodNotAllowed("POST");
@@ -79,8 +83,16 @@ async function getWords(request: Request, env: Env): Promise<Response> {
   const ik = url.searchParams.get("include_known");
   const includeKnown = ik === "1" || ik === "true";
 
+  const kindParam = url.searchParams.get("kind");
+  let kind: Kind | undefined;
+  if (kindParam !== null && kindParam !== "") {
+    const parsedKind = KindParam.safeParse(kindParam);
+    if (!parsedKind.success) return badRequest("invalid_kind");
+    kind = parsedKind.data;
+  }
+
   const now = Date.now();
-  const words = (await db.allWords(env.DB, includeKnown))
+  const words = (await db.allWords(env.DB, includeKnown, kind))
     .map((w) => ({ ...w, score: scoreWord(w, now) }))
     .sort((a, b) => b.score - a.score || b.added_at.localeCompare(a.added_at) || b.id - a.id)
     .slice(0, limit);
@@ -94,6 +106,15 @@ async function postWords(request: Request, env: Env): Promise<Response> {
   if (!parsed.success) return badRequest("invalid_body", formatIssues(parsed.error));
   const words = "words" in parsed.data ? parsed.data.words : [parsed.data];
   return json(await db.upsertWords(env.DB, words));
+}
+
+async function postTips(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  const isBatch = typeof body === "object" && body !== null && "tips" in body;
+  const parsed = isBatch ? AddTipsInput.safeParse(body) : TipInput.safeParse(body);
+  if (!parsed.success) return badRequest("invalid_body", formatIssues(parsed.error));
+  const tips = "tips" in parsed.data ? parsed.data.tips : [parsed.data];
+  return json(await db.upsertTips(env.DB, tips));
 }
 
 async function postKnown(request: Request, env: Env, id: number): Promise<Response> {

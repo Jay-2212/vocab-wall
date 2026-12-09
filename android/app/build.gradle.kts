@@ -30,8 +30,17 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
-    // Release signing only from CI env vars (GitHub secrets); otherwise fall back to debug signing.
+    // `debug` uses a fixed, committed key (android/keystore/vocabwall-debug.jks) instead of the
+    // per-machine ~/.android/debug.keystore, so every build installs over the previous one and the
+    // saved Worker URL / token survive updates. It is a public key for a sideloaded personal app.
+    // Release signing comes from CI env vars (GitHub secrets); without them it falls back to `debug`.
     signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("keystore/vocabwall-debug.jks")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             if (releaseKeystore != null) {
                 storeFile = releaseKeystore

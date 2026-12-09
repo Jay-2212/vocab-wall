@@ -21,10 +21,18 @@ describe("MCP transport", () => {
     expect(body.result.capabilities.tools).toBeDefined();
   });
 
-  it("tools/list lists exactly the 5 tools", async () => {
+  it("tools/list lists exactly the 7 tools", async () => {
     const body = (await (await rpc("tools/list")).json()) as any;
     const names = body.result.tools.map((t: any) => t.name).sort();
-    expect(names).toEqual(["add_words", "list_words", "mark_known", "remove_word", "stats"]);
+    expect(names).toEqual([
+      "add_tips",
+      "add_words",
+      "list_tips",
+      "list_words",
+      "mark_known",
+      "remove_word",
+      "stats",
+    ]);
     const add = body.result.tools.find((t: any) => t.name === "add_words");
     expect(add.description).toMatch(/15 words/);
     expect(add.inputSchema.properties.words).toBeDefined();
@@ -81,7 +89,7 @@ describe("MCP tools", () => {
     expect(data.total).toBe(1);
     expect(data.words[0]).toMatchObject({ word: "ephemeral", known: false, example: null });
     expect(Object.keys(data.words[0]).sort()).toEqual(
-      ["added_at", "definition", "example", "id", "known", "part_of_speech", "source", "times_shown", "weight", "word"].sort(),
+      ["added_at", "definition", "example", "id", "kind", "known", "part_of_speech", "source", "times_shown", "weight", "word"].sort(),
     );
 
     data = parse(await callTool("list_words", { query: "%" }));
@@ -136,7 +144,15 @@ describe("MCP tools", () => {
 
   it("stats counts", async () => {
     let s = parse(await callTool("stats"));
-    expect(s).toEqual({ total: 0, known: 0, learning: 0, sources: [], last_added_at: null, most_shown: [] });
+    expect(s).toEqual({
+      total: 0,
+      known: 0,
+      learning: 0,
+      by_kind: { word: 0, tip: 0 },
+      sources: [],
+      last_added_at: null,
+      most_shown: [],
+    });
 
     const added = parse(
       await callTool("add_words", {

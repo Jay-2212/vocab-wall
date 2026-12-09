@@ -51,6 +51,12 @@ class ScreenshotRenderTest {
 
     @Test fun twoWordHeadword() = shot("09_two_words.png", RenderFixtures.twoWords)
 
+    @Test fun tip() = shot("10_tip.png", RenderFixtures.tip, bandTop = 0.33f, bandBottom = 0.67f)
+
+    @Test fun tipLong() = shot("11_tip_long.png", RenderFixtures.tipLong, bandTop = 0.33f, bandBottom = 0.67f)
+
+    @Test fun tipNoTag() = shot("12_tip_no_tag.png", RenderFixtures.tipNoTag, bandTop = 0.33f, bandBottom = 0.67f)
+
     @Test
     fun zeroAlphaIsPureBlack() {
         val bitmap = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888)
@@ -66,6 +72,8 @@ class ScreenshotRenderTest {
         fontScale: Float = 1.0f,
         width: Int = 1440,
         height: Int = 3120,
+        bandTop: Float = 0.30f,
+        bandBottom: Float = 0.70f,
     ) {
         val bitmap = renderer.renderBitmap(width, height, word, fontScale)
         val file = File(outDir, name)
@@ -83,8 +91,8 @@ class ScreenshotRenderTest {
         val tolerance = (height * 0.004f).toInt()
         val minRow = lit.first()
         val maxRow = lit.last()
-        assertTrue("$name: ink at row $minRow above band", minRow >= (height * 0.30f).toInt() - tolerance)
-        assertTrue("$name: ink at row $maxRow below band", maxRow <= (height * 0.70f).toInt() + tolerance)
+        assertTrue("$name: ink at row $minRow above band", minRow >= (height * bandTop).toInt() - tolerance)
+        assertTrue("$name: ink at row $maxRow below band", maxRow <= (height * bandBottom).toInt() + tolerance)
         bitmap.recycle()
     }
 

@@ -94,15 +94,6 @@ class VocabApi(
             .post(json.toRequestBody(JSON_MEDIA))
             .build()
 
-    private fun parseWords(body: String): WordsResponse =
-        try {
-            json.decodeFromString(WordsResponse.serializer(), body)
-        } catch (e: SerializationException) {
-            throw IOException("unexpected response")
-        } catch (e: IllegalArgumentException) {
-            throw IOException("unexpected response")
-        }
-
     /** Runs on Dispatchers.IO: reading the body is blocking network I/O. */
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         val response = client.newCall(request).await()
@@ -119,7 +110,21 @@ class VocabApi(
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         private val LOCAL_HOSTS = setOf("localhost", "10.0.2.2", "127.0.0.1")
 
-        private val json = Json { ignoreUnknownKeys = true }
+        // coerceInputValues: a JSON null for a defaulted field (e.g. "kind": null) becomes its default.
+        private val json = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+        }
+
+        /** Parses the body of `GET /api/words`. Throws [IOException] on malformed JSON. */
+        internal fun parseWords(body: String): WordsResponse =
+            try {
+                json.decodeFromString(WordsResponse.serializer(), body)
+            } catch (e: SerializationException) {
+                throw IOException("unexpected response")
+            } catch (e: IllegalArgumentException) {
+                throw IOException("unexpected response")
+            }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

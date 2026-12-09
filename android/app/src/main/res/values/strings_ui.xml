@@ -53,10 +53,14 @@
     <string name="ui_interval_value">%1$d min</string>
     <string name="ui_font_size">Font size</string>
     <string name="ui_font_value">%1$d%%</string>
+    <string name="ui_tips">Tips</string>
+    <string name="ui_tips_off">Off</string>
+    <string name="ui_tips_every">1 in %1$d</string>
+    <string name="ui_tips_hint">How often a study tip replaces a word on the wall.</string>
     <string name="ui_set_wallpaper">Set as wallpaper</string>
     <string name="ui_sync_now">Sync now</string>
     <string name="ui_syncing">Syncing…</string>
-    <string name="ui_mark_known">Mark current word known</string>
+    <string name="ui_mark_known">Mark as known</string>
     <string name="ui_marked_known">“%1$s” marked known</string>
     <string name="ui_sync_never">Not synced yet</string>
     <string name="ui_sync_status">Synced %1$s · %2$s</string>
@@ -92,6 +96,15 @@
     <string name="ui_words_no_match_body">Nothing matches “%1$s” here. Try another spelling or filter.</string>
     <string name="ui_words_none_known">No known words yet. Tap the circle on a word once you have it.</string>
     <string name="ui_words_none_learning">Every word is marked known. Nicely done.</string>
+    <string name="ui_kind_words">Words</string>
+    <string name="ui_kind_tips">Tips</string>
+    <string name="ui_search_hint_tips">Search tips</string>
+    <string name="ui_tips_empty_title">No tips yet</string>
+    <string name="ui_tips_empty_body">Ask an agent to add tips through the Vocab Wall MCP server, then tap Sync now on the home screen.</string>
+    <string name="ui_tips_none_known">No known tips yet. Tap the circle on a tip once you have it.</string>
+    <string name="ui_tips_none_learning">Every tip is marked known. Nicely done.</string>
+    <string name="ui_tip_overline">Tip</string>
+    <string name="ui_tip_overline_tag">Tip · %1$s</string>
     <string name="ui_mark_known_cd">Mark %1$s as known</string>
     <string name="ui_mark_learning_cd">Mark %1$s as learning</string>
 

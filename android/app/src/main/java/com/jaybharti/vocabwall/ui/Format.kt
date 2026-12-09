@@ -3,6 +3,7 @@ package com.jaybharti.vocabwall.ui
 import android.content.Context
 import com.jaybharti.vocabwall.R
 import com.jaybharti.vocabwall.data.WordEntity
+import com.jaybharti.vocabwall.data.isTip
 import com.jaybharti.vocabwall.render.RenderWord
 
 /** Short relative time like "just now", "2 min ago", "3 h ago", "4 d ago". */
@@ -24,9 +25,14 @@ fun wordCount(context: Context, count: Int): String =
 val WordEntity.isKnownLocally: Boolean get() = pendingKnown ?: known
 
 /** Maps a Room row to the renderer's model (built directly from the shared RenderWord constructor). */
-fun WordEntity.asRenderWord(): RenderWord = RenderWord(
-    word = word,
-    partOfSpeech = partOfSpeech?.takeIf { it.isNotBlank() },
-    definition = definition,
-    example = example?.takeIf { it.isNotBlank() },
-)
+fun WordEntity.asRenderWord(): RenderWord {
+    val cleanTag = partOfSpeech?.takeIf { it.isNotBlank() }
+    return RenderWord(
+        word = word,
+        partOfSpeech = if (isTip) null else cleanTag,
+        definition = definition,
+        example = example?.takeIf { it.isNotBlank() },
+        isTip = isTip,
+        tag = if (isTip) cleanTag else null,
+    )
+}

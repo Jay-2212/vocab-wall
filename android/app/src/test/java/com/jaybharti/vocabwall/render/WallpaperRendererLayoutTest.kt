@@ -176,6 +176,70 @@ class WallpaperRendererLayoutTest {
         }
     }
 
+    // ---- tips ----
+
+    @Test
+    fun tipStaysInsideTipBandAndIsCentred() {
+        for ((w, h) in sizes) for (scale in scales) for (tip in RenderFixtures.tips) {
+            val m = renderer.measureBlock(w, h, tip, scale)
+            val label = "${tip.word} @ ${w}x$h, scale $scale"
+            assertTrue("$label: top ${m.top} above band ${0.33f * h}", m.top >= 0.33f * h - 0.5f)
+            assertTrue("$label: bottom ${m.bottom} below band ${0.67f * h}", m.bottom <= 0.67f * h + 0.5f)
+            assertEquals("$label: not centred", h / 2f, (m.top + m.bottom) / 2f, 1.0f)
+        }
+    }
+
+    @Test
+    fun longTipFitsBandWithoutBreakingWords() {
+        val tip = RenderFixtures.tipLong
+        for ((w, h) in sizes) for (scale in scales) {
+            val label = "long tip @ ${w}x$h, scale $scale"
+            val lines = renderer.headwordLineTexts(w, h, tip, scale)
+            assertFalse("$label: title ellipsized", renderer.headwordEllipsized(w, h, tip, scale))
+            assertEquals("$label: title text changed", tip.word, lines.joinToString(""))
+            assertTrue("$label: title has ${lines.size} lines", lines.size in 1..3)
+            for (i in 0 until lines.size - 1) {
+                val end = lines[i].last()
+                assertTrue("$label: title line $i ends mid-word: $lines", end.isWhitespace() || end == '-')
+            }
+            val m = renderer.measureBlock(w, h, tip, scale)
+            assertTrue("$label: top ${m.top} above band", m.top >= 0.33f * h - 0.5f)
+            assertTrue("$label: bottom ${m.bottom} below band", m.bottom <= 0.67f * h + 0.5f)
+        }
+    }
+
+    @Test
+    fun longTipIsNotCutAtNormalScales() {
+        val tip = RenderFixtures.tipLong
+        for ((w, h) in sizes) for (scale in listOf(0.8f, 1.0f)) {
+            val label = "long tip @ ${w}x$h, scale $scale"
+            assertFalse("$label: something was ellipsized", renderer.anyTextEllipsized(w, h, tip, scale))
+            assertTrue("$label: body not drawn in full", tip.definition in renderer.drawnTexts(w, h, tip, scale))
+        }
+    }
+
+    @Test
+    fun tipLabelShowsTagOrJustTip() {
+        assertEquals("TIP \u00B7 LR", renderer.drawnTexts(1440, 3120, RenderFixtures.tip, 1.0f).first())
+        assertEquals("TIP \u00B7 GRAMMAR", renderer.drawnTexts(1440, 3120, RenderFixtures.tipLong, 1.0f).first())
+        assertEquals("TIP", renderer.drawnTexts(1440, 3120, RenderFixtures.tipNoTag, 1.0f).first())
+    }
+
+    @Test
+    fun tipTitleIsMuchSmallerThanAHeadword() {
+        val word = renderer.measureBlock(1440, 3120, RenderFixtures.laconic, 1.0f)
+        val tip = renderer.measureBlock(1440, 3120, RenderFixtures.tip, 1.0f)
+        // Target is 0.55x the headword; it may only shrink from there to fit.
+        assertTrue("tip title ${tip.headwordSizePx} vs headword ${word.headwordSizePx}", tip.headwordSizePx <= 0.55f * word.headwordSizePx + 0.5f)
+        assertTrue("tip title ${tip.headwordSizePx} is too small", tip.headwordSizePx >= 0.35f * word.headwordSizePx)
+    }
+
+    @Test
+    fun tipWithoutExampleDrawsNoExample() {
+        assertFalse(renderer.measureBlock(1440, 3120, RenderFixtures.tipNoExample, 1.0f).exampleShown)
+        assertTrue(renderer.measureBlock(1440, 3120, RenderFixtures.tipNoTag, 1.0f).exampleShown)
+    }
+
     @Test
     fun exampleIsShownInFullOrDropped() {
         for ((w, h) in sizes) for (scale in scales) for (word in RenderFixtures.all) {

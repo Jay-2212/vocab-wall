@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jaybharti.vocabwall.appGraph
 import com.jaybharti.vocabwall.data.WordEntity
+import com.jaybharti.vocabwall.data.isTip
 import com.jaybharti.vocabwall.ui.isKnownLocally
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,12 +26,18 @@ import kotlinx.coroutines.withContext
 
 enum class WordFilter { All, Learning, Known }
 
+/** Which list the Words screen shows: vocabulary words or study tips. */
+enum class WordKind { Words, Tips }
+
 data class WordsUiState(
     val loaded: Boolean = false,
     val items: List<WordEntity> = emptyList(),
     val allCount: Int = 0,
     val learningCount: Int = 0,
     val knownCount: Int = 0,
+    /** Totals per kind, for the Words / Tips switch (ignoring search and filter). */
+    val wordsTotal: Int = 0,
+    val tipsTotal: Int = 0,
 )
 
 class WordsViewModel(application: Application) : AndroidViewModel(application) {
@@ -43,6 +50,9 @@ class WordsViewModel(application: Application) : AndroidViewModel(application) {
     private val filter = MutableStateFlow(WordFilter.All)
     val currentFilter: StateFlow<WordFilter> = filter
 
+    private val kind = MutableStateFlow(WordKind.Words)
+    val currentKind: StateFlow<WordKind> = kind
+
     private val words = graph.repository.observeAll()
         .map<List<WordEntity>, List<WordEntity>?> { it }
         .catch { emit(emptyList()) }
@@ -51,9 +61,11 @@ class WordsViewModel(application: Application) : AndroidViewModel(application) {
         words,
         snapshotFlow { query.trim() },
         filter,
-    ) { all, q, f ->
+        kind,
+    ) { all, q, f, k ->
         if (all == null) return@combine WordsUiState()
-        val sorted = all.sortedWith(
+        val ofKind = all.filter { it.isTip == (k == WordKind.Tips) }
+        val sorted = ofKind.sortedWith(
             compareByDescending<WordEntity> { it.addedAt }.thenBy { it.word.lowercase() },
         )
         val known = sorted.count { it.isKnownLocally }
@@ -69,6 +81,8 @@ class WordsViewModel(application: Application) : AndroidViewModel(application) {
             allCount = sorted.size,
             learningCount = sorted.size - known,
             knownCount = known,
+            wordsTotal = all.count { !it.isTip },
+            tipsTotal = all.count { it.isTip },
         )
     }
         .flowOn(Dispatchers.Default)
@@ -80,6 +94,10 @@ class WordsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFilter(value: WordFilter) {
         filter.value = value
+    }
+
+    fun setKind(value: WordKind) {
+        kind.value = value
     }
 
     fun toggleKnown(word: WordEntity) {

@@ -30,7 +30,12 @@ data class WordEntity(
     /** null = no pending change; true/false = local known state not yet pushed to the server. */
     @ColumnInfo(name = "pending_known")
     val pendingKnown: Boolean? = null,
+    /** [KIND_WORD] or [KIND_TIP]. Tips reuse the word columns: word = title, definition = body, part_of_speech = tag. */
+    @ColumnInfo(name = "kind")
+    val kind: String = KIND_WORD,
 )
+
+val WordEntity.isTip: Boolean get() = kind == KIND_TIP
 
 /** Known state as the user sees it (a pending local change wins over the server value). */
 val WordEntity.effectiveKnown: Boolean get() = pendingKnown ?: known

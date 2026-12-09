@@ -7,6 +7,7 @@ import com.jaybharti.vocabwall.R
 import com.jaybharti.vocabwall.appGraph
 import com.jaybharti.vocabwall.data.Settings
 import com.jaybharti.vocabwall.data.WordEntity
+import com.jaybharti.vocabwall.data.isTip
 import com.jaybharti.vocabwall.sync.SyncScheduler
 import com.jaybharti.vocabwall.ui.ConnectionForm
 import com.jaybharti.vocabwall.ui.SetWallpaper
@@ -26,7 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the Home preview shows. [loaded] is false until Room has emitted once. */
+/** What the Home preview shows (a word or a tip). `totalCount` counts words only. [loaded] is false until Room has emitted once. */
 data class PreviewState(
     val loaded: Boolean = false,
     val word: WordEntity? = null,
@@ -60,8 +61,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val active = all.filter { !it.isKnownLocally }
         val shown = overrideId?.let { id -> active.firstOrNull { it.id == id } }
             ?: s.currentWordId?.let { id -> active.firstOrNull { it.id == id } }
+            ?: active.firstOrNull { !it.isTip }
             ?: active.firstOrNull()
-        PreviewState(loaded = true, word = shown, activeCount = active.size, totalCount = all.size)
+        PreviewState(loaded = true, word = shown, activeCount = active.size, totalCount = all.count { !it.isTip })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PreviewState())
 
     val connection = ConnectionForm(graph, viewModelScope, application.applicationContext)
@@ -72,6 +74,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun setIntervalMinutes(minutes: Int) = graph.settings.setIntervalMinutes(minutes)
 
     fun setFontScale(scale: Float) = graph.settings.setFontScale(scale)
+
+    fun setTipsEvery(everyN: Int) = graph.settings.setTipsEvery(everyN)
 
     /**
      * Tap on the preview. If Vocab Wall is the live wallpaper, ask the engine to rotate (the preview follows

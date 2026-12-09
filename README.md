@@ -147,6 +147,8 @@ curl -s https://vocab-wall.jb-brain.workers.dev/mcp \
 4. Tap **Set as wallpaper**, then choose **Home screen** or **Home and lock screens**.
 5. Adjust the rotation interval and font size in Settings if you like.
 
+> **Debug key:** unless release-secret signing is configured in CI, the APK is signed with the committed `android/keystore/vocabwall-debug.jks` (password `android`, alias `androiddebugkey`). It is a public debug key for a sideloaded personal app, not a secret. Because every build uses the same key, updates install over the old app and keep your saved URL and token.
+>
 > **Signing note:** see the release notes for whether the APK is release-signed or debug-signed. If an update refuses to install over the old one ("App not installed… conflicts"), uninstall the old version first. Your words live on the server, so nothing is lost.
 
 ## Development

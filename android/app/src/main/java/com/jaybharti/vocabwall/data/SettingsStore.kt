@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.jaybharti.vocabwall.rotation.CycleState
+import com.jaybharti.vocabwall.rotation.RotationState
+import com.jaybharti.vocabwall.rotation.TipFrequency
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,8 @@ data class Settings(
     val lastSyncCount: Int = 0,
     val lastSyncError: String? = null,
     val currentWordId: Long? = null,
+    /** Every Nth item shown is a tip: 3, 4 or 6; 0 = tips off. See [TipFrequency]. */
+    val tipsEvery: Int = TipFrequency.DEFAULT,
 ) {
     val isConfigured: Boolean get() = workerUrl.isNotBlank() && token.isNotBlank()
 
@@ -32,7 +36,7 @@ data class Settings(
         "Settings(workerUrl=$workerUrl, token=${if (token.isEmpty()) "<unset>" else "<redacted>"}, " +
             "intervalMinutes=$intervalMinutes, fontScale=$fontScale, onboardingDone=$onboardingDone, " +
             "lastSyncAt=$lastSyncAt, lastSyncCount=$lastSyncCount, lastSyncError=$lastSyncError, " +
-            "currentWordId=$currentWordId)"
+            "currentWordId=$currentWordId, tipsEvery=$tipsEvery)"
 
     companion object {
         const val DEFAULT_INTERVAL_MINUTES = 10
@@ -113,6 +117,11 @@ class SettingsStore(context: Context) {
         publish()
     }
 
+    fun setTipsEvery(v: Int) {
+        plain.edit().putInt(KEY_TIPS_EVERY, TipFrequency.sanitize(v)).apply()
+        publish()
+    }
+
     fun setOnboardingDone(v: Boolean) {
         plain.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()
         publish()
@@ -148,6 +157,30 @@ class SettingsStore(context: Context) {
             .putString(KEY_CYCLE_IDS, state.cycleIds.joinToString(","))
         val last = state.lastId
         if (last == null) editor.remove(KEY_CYCLE_LAST_ID) else editor.putLong(KEY_CYCLE_LAST_ID, last)
+        editor.apply()
+    }
+
+    fun loadRotationState(): RotationState = RotationState(
+        words = loadCycleState(),
+        tips = CycleState(
+            cycleIndex = plain.getInt(KEY_TIP_CYCLE_INDEX, 0),
+            remaining = parseIds(plain.getString(KEY_TIP_CYCLE_REMAINING, null)),
+            lastId = if (plain.contains(KEY_TIP_CYCLE_LAST_ID)) plain.getLong(KEY_TIP_CYCLE_LAST_ID, 0L) else null,
+            cycleIds = parseIds(plain.getString(KEY_TIP_CYCLE_IDS, null)),
+        ),
+        sinceTip = plain.getInt(KEY_SINCE_TIP, 0),
+    )
+
+    fun saveRotationState(state: RotationState) {
+        saveCycleState(state.words)
+        val tips = state.tips
+        val editor = plain.edit()
+            .putInt(KEY_TIP_CYCLE_INDEX, tips.cycleIndex)
+            .putString(KEY_TIP_CYCLE_REMAINING, tips.remaining.joinToString(","))
+            .putString(KEY_TIP_CYCLE_IDS, tips.cycleIds.joinToString(","))
+            .putInt(KEY_SINCE_TIP, state.sinceTip)
+        val last = tips.lastId
+        if (last == null) editor.remove(KEY_TIP_CYCLE_LAST_ID) else editor.putLong(KEY_TIP_CYCLE_LAST_ID, last)
         editor.apply()
     }
 
@@ -188,6 +221,7 @@ class SettingsStore(context: Context) {
             lastSyncCount = plain.getInt(KEY_LAST_SYNC_COUNT, 0),
             lastSyncError = plain.getString(KEY_LAST_SYNC_ERROR, null),
             currentWordId = if (plain.contains(KEY_CURRENT_WORD_ID)) plain.getLong(KEY_CURRENT_WORD_ID, 0L) else null,
+            tipsEvery = TipFrequency.sanitize(plain.getInt(KEY_TIPS_EVERY, TipFrequency.DEFAULT)),
         )
     }
 
@@ -221,6 +255,12 @@ class SettingsStore(context: Context) {
         const val KEY_CYCLE_IDS = "cycle_ids"
         const val KEY_CYCLE_LAST_ID = "cycle_last_id"
         const val KEY_LAST_ROTATION_AT = "last_rotation_at"
+        const val KEY_TIPS_EVERY = "tips_every"
+        const val KEY_TIP_CYCLE_INDEX = "tip_cycle_index"
+        const val KEY_TIP_CYCLE_REMAINING = "tip_cycle_remaining"
+        const val KEY_TIP_CYCLE_IDS = "tip_cycle_ids"
+        const val KEY_TIP_CYCLE_LAST_ID = "tip_cycle_last_id"
+        const val KEY_SINCE_TIP = "since_tip"
 
         /** If the keystore entry is corrupt, delete the prefs file and try once more. */
         fun createSecurePrefs(context: Context): SharedPreferences? =

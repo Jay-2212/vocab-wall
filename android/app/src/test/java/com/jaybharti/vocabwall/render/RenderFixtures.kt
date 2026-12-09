@@ -52,6 +52,41 @@ object RenderFixtures {
         example = null,
     )
 
+    /** The sample tip from the spec: short title, one-sentence body, no example. */
+    val tip = SampleWords.tipDefinitely
+
+    /** Server maxima: title 80 characters, body 220 characters, plus an example. */
+    val tipLong = RenderWord(
+        word = "Never trust an option that says always, never, only or definitely without checking",
+        partOfSpeech = null,
+        definition = "Absolute words make an option easy to break with a single counter-example. " +
+            "Test the extreme claim against every case in the passage before you pick it, and keep " +
+            "the moderate option for last.",
+        example = "Option C says the author must always agree, but paragraph two shows one exception.",
+        isTip = true,
+        tag = "Grammar",
+    )
+
+    val tipNoTag = RenderWord(
+        word = "Read the last line of the passage twice",
+        partOfSpeech = null,
+        definition = "Authors often hide the real conclusion in the closing sentence.",
+        example = "Check it against each option before you eliminate anything.",
+        isTip = true,
+        tag = null,
+    )
+
+    val tipNoExample = RenderWord(
+        word = "Eliminate before you choose",
+        partOfSpeech = null,
+        definition = "Cross out the two worst options first; the answer is usually easier to see among the rest.",
+        example = null,
+        isTip = true,
+        tag = "Quant",
+    )
+
+    val tips: List<RenderWord> = listOf(tip, tipLong, tipNoTag, tipNoExample)
+
     val all: List<RenderWord> = listOf(
         laconic, obsequious, incontrovertible, obsequiousness, pusillanimous,
         longDefinition, noExample, twoWords, hyphenated,

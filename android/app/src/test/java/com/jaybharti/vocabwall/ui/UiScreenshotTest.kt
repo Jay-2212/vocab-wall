@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.jaybharti.vocabwall.R
 import com.jaybharti.vocabwall.data.Settings
+import com.jaybharti.vocabwall.data.KIND_TIP
 import com.jaybharti.vocabwall.data.WordEntity
 import com.jaybharti.vocabwall.ui.about.AboutScreen
 import com.jaybharti.vocabwall.ui.components.ConnectionFields
@@ -32,6 +33,7 @@ import com.jaybharti.vocabwall.ui.onboarding.PAGE_WALLPAPER
 import com.jaybharti.vocabwall.ui.preview.LocalPreviewSync
 import com.jaybharti.vocabwall.ui.theme.VocabWallTheme
 import com.jaybharti.vocabwall.ui.words.WordFilter
+import com.jaybharti.vocabwall.ui.words.WordKind
 import com.jaybharti.vocabwall.ui.words.WordsContent
 import com.jaybharti.vocabwall.ui.words.WordsUiState
 import org.junit.Assert.assertTrue
@@ -137,6 +139,28 @@ class UiScreenshotTest {
     }
 
     @Test
+    fun wordsTips() = shot("09_words_tips.png") {
+        WordsContent(
+            state = WordsUiState(
+                loaded = true,
+                items = sampleTips,
+                allCount = sampleTips.size,
+                learningCount = sampleTips.count { !it.isKnownLocally },
+                knownCount = sampleTips.count { it.isKnownLocally },
+                wordsTotal = sampleWords.size,
+                tipsTotal = sampleTips.size,
+            ),
+            filter = WordFilter.All,
+            query = "",
+            onQueryChange = {},
+            onSelectFilter = {},
+            onToggleKnown = {},
+            onBack = {},
+            kind = WordKind.Tips,
+        )
+    }
+
+    @Test
     fun wordsEmpty() = shot("07_words_empty.png") {
         WordsContent(
             state = WordsUiState(loaded = true),
@@ -235,6 +259,15 @@ class UiScreenshotTest {
             pendingKnown = true),
     )
 
+    private val sampleTips: List<WordEntity> = listOf(
+        word(101, "'Definitely' options are usually traps", "LR",
+            "In Indian LR sets, an option claiming something must definitely be true is rarely correct unless every case forces it.",
+            "", known = false, addedAt = "2026-12-09T09:00:00Z", kind = KIND_TIP),
+        word(102, "Eliminate before you choose", "Quant",
+            "Cross out the two worst options first; the answer is usually easier to see among the rest.",
+            "", known = true, addedAt = "2026-12-08T09:00:00Z", kind = KIND_TIP),
+    )
+
     private fun word(
         id: Long,
         word: String,
@@ -244,6 +277,7 @@ class UiScreenshotTest {
         known: Boolean,
         addedAt: String,
         pendingKnown: Boolean? = null,
+        kind: String = "word",
     ) = WordEntity(
         id = id,
         word = word,
@@ -256,6 +290,7 @@ class UiScreenshotTest {
         known = known,
         score = 1.0,
         pendingKnown = pendingKnown,
+        kind = kind,
     )
 
     // ---- capture ----

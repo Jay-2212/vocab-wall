@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jaybharti.vocabwall.R
 import com.jaybharti.vocabwall.data.Settings
+import com.jaybharti.vocabwall.rotation.TipFrequency
 import com.jaybharti.vocabwall.ui.SetWallpaper
 import com.jaybharti.vocabwall.ui.asRenderWord
 import com.jaybharti.vocabwall.ui.components.ConnectionFields
@@ -65,6 +66,7 @@ import com.jaybharti.vocabwall.ui.components.PagePadding
 import com.jaybharti.vocabwall.ui.components.PrimaryButton
 import com.jaybharti.vocabwall.ui.components.SecondaryButton
 import com.jaybharti.vocabwall.ui.components.SectionCard
+import com.jaybharti.vocabwall.ui.components.SegmentedControl
 import com.jaybharti.vocabwall.ui.components.VocabSnackbarHost
 import com.jaybharti.vocabwall.ui.components.rememberIsWallpaperActive
 import com.jaybharti.vocabwall.ui.preview.WallpaperPreview
@@ -115,6 +117,7 @@ fun HomeScreen(
         onPreviewTap = viewModel::onPreviewTap,
         onIntervalChange = viewModel::setIntervalMinutes,
         onFontScaleChange = viewModel::setFontScale,
+        onTipsEveryChange = viewModel::setTipsEvery,
         onSetWallpaper = { SetWallpaper.launch(context) },
         onSyncNow = viewModel::syncNow,
         onMarkKnown = viewModel::markCurrentKnown,
@@ -157,6 +160,7 @@ internal fun HomeContent(
     connectionFields: @Composable () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     tickSyncStatus: Boolean = true,
+    onTipsEveryChange: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbar = snackbarHostState
@@ -222,6 +226,7 @@ internal fun HomeContent(
                     minutes = settings.intervalMinutes,
                     onChange = onIntervalChange,
                 )
+                TipsSetting(everyN = settings.tipsEvery, onChange = onTipsEveryChange)
                 LabeledSlider(
                     label = stringResource(R.string.ui_font_size),
                     valueLabel = stringResource(R.string.ui_font_value, (fontLocal * 100f).roundToInt()),
@@ -350,6 +355,32 @@ private fun IntervalSlider(minutes: Int, onChange: (Int) -> Unit) {
             onChange(local.roundToInt())
         },
     )
+}
+
+/** Off / 1 in 3 / 1 in 4 / 1 in 6: how often a tip replaces a word. */
+@Composable
+private fun TipsSetting(everyN: Int, onChange: (Int) -> Unit) {
+    val options = TipFrequency.OPTIONS
+    val labels = options.map { n ->
+        if (n == TipFrequency.OFF) stringResource(R.string.ui_tips_off) else stringResource(R.string.ui_tips_every, n)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.ui_tips),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        SegmentedControl(
+            options = labels,
+            selectedIndex = options.indexOf(TipFrequency.sanitize(everyN)).coerceAtLeast(0),
+            onSelect = { onChange(options[it]) },
+        )
+        Text(
+            text = stringResource(R.string.ui_tips_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

@@ -1,8 +1,10 @@
-import type { WordInput } from "./validate";
+import type { Kind, TipInput, WordInput } from "./validate";
+import { TIP_KEY_PREFIX } from "./validate";
 
-/** Public word shape returned by MCP and REST. */
+/** Public row shape returned by MCP and REST. Words and tips share it. */
 export interface Word {
   id: number;
+  kind: Kind;
   word: string;
   definition: string;
   example: string | null;
@@ -19,7 +21,7 @@ interface WordRow extends Omit<Word, "known"> {
 }
 
 const WORD_COLUMNS =
-  "id, word, definition, example, part_of_speech, source, added_at, times_shown, known, weight";
+  "id, kind, word, definition, example, part_of_speech, source, added_at, times_shown, known, weight";
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -30,9 +32,15 @@ export function wordKey(word: string): string {
   return word.trim().toLowerCase();
 }
 
+/** Tips get their own key space so a tip title never collides with a word. */
+export function tipKey(title: string): string {
+  return TIP_KEY_PREFIX + title.trim().toLowerCase();
+}
+
 function toWord(row: WordRow): Word {
   return {
     id: row.id,
+    kind: row.kind,
     word: row.word,
     definition: row.definition,
     example: row.example ?? null,
@@ -58,10 +66,21 @@ export interface UpsertResult {
   words: { id: number; word: string; status: "added" | "updated" }[];
 }
 
-export async function upsertWords(db: D1Database, input: WordInput[]): Promise<UpsertResult> {
+/** One row ready to upsert. `key` is the unique word_key. */
+interface UpsertRow {
+  kind: Kind;
+  key: string;
+  word: string;
+  definition: string;
+  example: string | null;
+  part_of_speech: string | null;
+  source: string | null;
+}
+
+async function upsertRows(db: D1Database, rows: UpsertRow[]): Promise<UpsertResult> {
   // Dedupe within the batch by key; the last occurrence wins.
-  const byKey = new Map<string, WordInput>();
-  for (const w of input) byKey.set(wordKey(w.word), w);
+  const byKey = new Map<string, UpsertRow>();
+  for (const r of rows) byKey.set(r.key, r);
   const keys = [...byKey.keys()];
 
   // Find which keys already exist, in chunks to stay under the parameter limit.
@@ -76,9 +95,10 @@ export async function upsertWords(db: D1Database, input: WordInput[]): Promise<U
     for (const r of results) existing.add(r.word_key);
   }
 
+  // kind is set on insert only. Keys are disjoint by prefix, so an update never changes kind.
   const stmt = db.prepare(
-    `INSERT INTO words (word, word_key, definition, example, part_of_speech, source)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    `INSERT INTO words (kind, word, word_key, definition, example, part_of_speech, source)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
      ON CONFLICT(word_key) DO UPDATE SET
        definition = excluded.definition,
        example = COALESCE(excluded.example, words.example),
@@ -88,15 +108,8 @@ export async function upsertWords(db: D1Database, input: WordInput[]): Promise<U
      RETURNING id, word, word_key`,
   );
   const statements = keys.map((key) => {
-    const w = byKey.get(key)!;
-    return stmt.bind(
-      w.word.trim(),
-      key,
-      w.definition.trim(),
-      nonEmpty(w.example),
-      nonEmpty(w.part_of_speech)?.toLowerCase() ?? null,
-      nonEmpty(w.source),
-    );
+    const r = byKey.get(key)!;
+    return stmt.bind(r.kind, r.word, key, r.definition, r.example, r.part_of_speech, r.source);
   });
   const batchResults = await db.batch<{ id: number; word: string; word_key: string }>(statements);
 
@@ -111,6 +124,37 @@ export async function upsertWords(db: D1Database, input: WordInput[]): Promise<U
   return result;
 }
 
+export function upsertWords(db: D1Database, input: WordInput[]): Promise<UpsertResult> {
+  return upsertRows(
+    db,
+    input.map((w) => ({
+      kind: "word",
+      key: wordKey(w.word),
+      word: w.word.trim(),
+      definition: w.definition.trim(),
+      example: nonEmpty(w.example),
+      part_of_speech: nonEmpty(w.part_of_speech)?.toLowerCase() ?? null,
+      source: nonEmpty(w.source),
+    })),
+  );
+}
+
+/** Tips: title → word, body → definition, tag → part_of_speech (case kept, e.g. "LR"). */
+export function upsertTips(db: D1Database, input: TipInput[]): Promise<UpsertResult> {
+  return upsertRows(
+    db,
+    input.map((t) => ({
+      kind: "tip",
+      key: tipKey(t.title),
+      word: t.title.trim(),
+      definition: t.body.trim(),
+      example: nonEmpty(t.example),
+      part_of_speech: nonEmpty(t.tag),
+      source: nonEmpty(t.source),
+    })),
+  );
+}
+
 /** Escape LIKE wildcards so user input is matched literally. */
 export function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -120,6 +164,7 @@ export interface ListFilter {
   query?: string;
   known?: boolean;
   source?: string;
+  kind?: Kind;
   limit?: number;
   offset?: number;
 }
@@ -145,6 +190,10 @@ export async function listWords(
     params.push(f.source);
     where.push(`source = ?${params.length}`);
   }
+  if (f.kind !== undefined) {
+    params.push(f.kind);
+    where.push(`kind = ?${params.length}`);
+  }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const limit = f.limit ?? 100;
   const offset = f.offset ?? 0;
@@ -164,12 +213,24 @@ export async function listWords(
   return { total: totalRow?.total ?? 0, words: results.map(toWord) };
 }
 
-/** All words for the app feed (scoring happens in JS). */
-export async function allWords(db: D1Database, includeKnown: boolean): Promise<Word[]> {
-  const sql = includeKnown
-    ? `SELECT ${WORD_COLUMNS} FROM words`
-    : `SELECT ${WORD_COLUMNS} FROM words WHERE known = 0`;
-  const { results } = await db.prepare(sql).all<WordRow>();
+/** All active rows for the app feed (scoring happens in JS). Optionally one kind only. */
+export async function allWords(
+  db: D1Database,
+  includeKnown: boolean,
+  kind?: Kind,
+): Promise<Word[]> {
+  const where: string[] = [];
+  const params: string[] = [];
+  if (!includeKnown) where.push("known = 0");
+  if (kind !== undefined) {
+    params.push(kind);
+    where.push(`kind = ?1`);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const { results } = await db
+    .prepare(`SELECT ${WORD_COLUMNS} FROM words ${whereSql}`)
+    .bind(...params)
+    .all<WordRow>();
   return results.map(toWord);
 }
 
@@ -214,7 +275,10 @@ export async function incrementShown(
     .first<{ id: number; times_shown: number }>();
 }
 
-/** Builds `id = ?N` or `word_key = ?N`. Prefers id when both are given. */
+/**
+ * Builds `id = ?N` or `word_key = ?N`. Prefers id when both are given.
+ * Tips are looked up by id; a word ref matches only word rows.
+ */
 function refCondition(ref: WordRef, n = 2): [string, string | number] {
   if (ref.id !== undefined) return [`id = ?${n}`, ref.id];
   if (ref.word !== undefined) return [`word_key = ?${n}`, wordKey(ref.word)];
@@ -225,16 +289,18 @@ export interface Stats {
   total: number;
   known: number;
   learning: number;
+  by_kind: Record<Kind, number>;
   sources: { source: string | null; count: number }[];
   last_added_at: string | null;
   most_shown: { word: string; times_shown: number }[];
 }
 
 export async function stats(db: D1Database): Promise<Stats> {
-  const [totals, sources, mostShown] = await db.batch([
+  const [totals, kinds, sources, mostShown] = await db.batch([
     db.prepare(
       `SELECT COUNT(*) AS total, COALESCE(SUM(known), 0) AS known, MAX(added_at) AS last_added_at FROM words`,
     ),
+    db.prepare(`SELECT kind, COUNT(*) AS count FROM words GROUP BY kind`),
     db.prepare(
       `SELECT source, COUNT(*) AS count FROM words GROUP BY source ORDER BY count DESC, source ASC`,
     ),
@@ -250,10 +316,15 @@ export async function stats(db: D1Database): Promise<Stats> {
   };
   const total = t.total ?? 0;
   const known = t.known ?? 0;
+  const by_kind: Record<Kind, number> = { word: 0, tip: 0 };
+  for (const r of (kinds?.results ?? []) as { kind: Kind; count: number }[]) {
+    by_kind[r.kind] = r.count;
+  }
   return {
     total,
     known,
     learning: total - known,
+    by_kind,
     sources: (sources?.results ?? []) as Stats["sources"],
     last_added_at: t.last_added_at ?? null,
     most_shown: (mostShown?.results ?? []) as Stats["most_shown"],

@@ -16,12 +16,13 @@ import androidx.core.content.ContextCompat
 import com.jaybharti.vocabwall.AppGraph
 import com.jaybharti.vocabwall.appGraph
 import com.jaybharti.vocabwall.data.WordEntity
+import com.jaybharti.vocabwall.data.isTip
 import com.jaybharti.vocabwall.render.RenderWord
 import com.jaybharti.vocabwall.render.Typefaces
 import com.jaybharti.vocabwall.render.WallpaperRenderer
 import com.jaybharti.vocabwall.render.toRenderWord
 import com.jaybharti.vocabwall.rotation.CandidateWord
-import com.jaybharti.vocabwall.rotation.WordRotator
+import com.jaybharti.vocabwall.rotation.ItemRotator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -311,11 +312,17 @@ class VocabWallpaperService : WallpaperService() {
 
             val active = graph.repository.activeWords()
             if (active.isEmpty()) return null
-            val candidates = active.map { CandidateWord(it.id, it.score) }
-            val (pick, nextState) = WordRotator.next(candidates, settings.loadCycleState(), Random.Default)
+            val (tipRows, wordRows) = active.partition { it.isTip }
+            val (pick, nextState) = ItemRotator.next(
+                words = wordRows.map { CandidateWord(it.id, it.score) },
+                tips = tipRows.map { CandidateWord(it.id, it.score) },
+                tipsEvery = settings.current().tipsEvery,
+                state = settings.loadRotationState(),
+                random = Random.Default,
+            )
             val picked = pick?.let { p -> active.firstOrNull { it.id == p.id } } ?: return null
 
-            settings.saveCycleState(nextState)
+            settings.saveRotationState(nextState)
             settings.lastRotationAt = now
             settings.setCurrentWordId(picked.id)
             return Rotation(picked.id, picked.toRenderWord())

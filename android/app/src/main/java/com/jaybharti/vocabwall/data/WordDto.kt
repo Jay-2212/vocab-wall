@@ -3,7 +3,10 @@ package com.jaybharti.vocabwall.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** One word as returned by the Worker REST API. */
+const val KIND_WORD = "word"
+const val KIND_TIP = "tip"
+
+/** One word (or tip) as returned by the Worker REST API. */
 @Serializable
 data class WordDto(
     val id: Long,
@@ -17,6 +20,8 @@ data class WordDto(
     val known: Boolean = false,
     val weight: Double = 1.0,
     val score: Double = 1.0,
+    /** `"word"` (default when the server omits it) or `"tip"`. For a tip, `word` is the title, `definition` the body and `part_of_speech` the tag. */
+    val kind: String = KIND_WORD,
 )
 
 /** Body of `GET /api/words`: `{ count, generated_at, words }`. */
@@ -39,4 +44,5 @@ fun WordDto.toEntity(pendingKnown: Boolean? = null): WordEntity = WordEntity(
     known = known,
     score = score,
     pendingKnown = pendingKnown,
+    kind = if (kind.trim().equals(KIND_TIP, ignoreCase = true)) KIND_TIP else KIND_WORD,
 )

@@ -27,10 +27,10 @@ await step("connect (initialize)", async () => {
 });
 
 if (client) {
-  await step("listTools (5 tools)", async () => {
+  await step("listTools (7 tools)", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
-    const expected = ["add_words", "list_words", "mark_known", "remove_word", "stats"];
+    const expected = ["add_tips", "add_words", "list_tips", "list_words", "mark_known", "remove_word", "stats"];
     if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(names.join(","));
     return names.join(", ");
   });

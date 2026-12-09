@@ -36,6 +36,10 @@ data class BlockMetrics(
  * descender line of the last line, measured from the actual font), not StaticLayout's padded
  * boxes, so the block is centred by what the eye sees.
  *
+ * Tips ([RenderWord.isTip]) use the same canvas and fit machinery with their own layout: a
+ * "TIP · TAG" label, a short hairline, a smaller serif title, the body and an optional italic
+ * example, centred in the tighter 0.33 H … 0.67 H band.
+ *
  * Composed frames are cached by (word, size, font scale), so fade frames only re-draw.
  * Thread-safe: public methods are synchronized.
  */
@@ -137,7 +141,7 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         override val height: Float get() = inkBottom - inkTop
     }
 
-    private class DividerItem(val width: Float, val thickness: Float) : Item() {
+    private class DividerItem(val width: Float, val thickness: Float, val color: Int = DIVIDER_COLOR) : Item() {
         override val height: Float get() = thickness
     }
 
@@ -161,6 +165,9 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         val exampleShown: Boolean,
         val definition: TextItem? = null,
         val example: TextItem? = null,
+        /** Band the block must stay in, as fractions of the canvas height. */
+        val bandTop: Float = BAND_TOP,
+        val bandFraction: Float = BAND_FRACTION,
     ) {
         val contentHeight: Float = items.fold(0f) { acc, item -> acc + item.height } + gaps.sum()
     }
@@ -200,7 +207,7 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
                     canvas.restore()
                 }
                 is DividerItem -> {
-                    dividerPaint.color = withAlpha(DIVIDER_COLOR, alpha)
+                    dividerPaint.color = withAlpha(item.color, alpha)
                     // Snap to whole pixels so the hairline stays crisp.
                     val y = f.tops[i].roundToInt().toFloat()
                     val half = (item.width / 2f).roundToInt().toFloat()
@@ -245,6 +252,7 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         val bandHeight = height * BAND_FRACTION
 
         if (word == null || word.word.isBlank()) return composeEmpty(u, column, s)
+        if (word.isTip) return composeTip(width, height, word, s)
 
         val headText = word.word.trim()
         val pos = word.partOfSpeech?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ENGLISH)
@@ -305,6 +313,160 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
             block = build(bodyScale, withExample = false, definitionCut)
         }
         return block
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Tips
+    // ---------------------------------------------------------------------------------------------
+
+    private fun titlePaint(size: Float): TextPaint = textPaint(fonts.wordSemibold, size, TITLE_TRACKING)
+
+    /** Title fits in ≤ 3 lines, every line inside the column, and no word is broken (see [tokensFit]). */
+    private fun titleFits(text: String, size: Float, column: Int): Boolean =
+        tokensFit(text, titlePaint(size), column, TITLE_LINE_HEIGHT, TIP_TITLE_MAX_LINES)
+
+    /** Shrinks from [start] in 3% steps until the title fits or the next step would pass [floor]. */
+    private fun fitTitle(text: String, start: Float, floor: Float, column: Int): Float {
+        var size = start
+        while (!titleFits(text, size, column) && size * HEAD_STEP >= floor) size *= HEAD_STEP
+        return size
+    }
+
+    /** "TIP · LR", or just "TIP" when there is no tag. */
+    private fun tipLabel(tag: String?): String {
+        val clean = tag?.trim()?.replace(WHITESPACE, " ")?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ENGLISH)
+        return if (clean == null) "TIP" else "TIP \u00B7 $clean"
+    }
+
+    /**
+     * Fit algorithm for tips. Everything shrinks together by a factor g (100% … 60% in 4% steps);
+     * the title additionally shrinks on its own until it fits 3 lines without breaking a word.
+     *
+     * 1. With the example: first g at which the block fits 0.33 H … 0.67 H, the body needs ≤ 5
+     *    lines and the example ≤ 2 lines.
+     * 2. Without the example: the same search.
+     * 3. Last resort: cut the body at a word boundary with "…" at 5 lines and keep shrinking
+     *    (96% steps, down to 30%) until the block fits. The block never leaves the band.
+     */
+    private fun composeTip(width: Int, height: Int, tip: RenderWord, s: Float): Block {
+        val u = unitOf(width, height)
+        val column = columnWidth(width)
+        val bandHeight = height * TIP_BAND_FRACTION
+
+        val title = tip.word.trim()
+        val label = tipLabel(tip.tag)
+        val body = tip.definition.trim().takeIf { it.isNotEmpty() }
+        val example = tip.example?.trim()?.takeIf { it.isNotEmpty() }
+
+        fun build(g: Float, withExample: Boolean, bodyCut: Int? = null) =
+            buildTipBlock(u, column, s, g, label, title, body, if (withExample) example else null, bodyCut)
+
+        fun fits(b: Block) =
+            b.contentHeight <= bandHeight &&
+                (b.definition?.layout?.lineCount ?: 0) <= TIP_BODY_MAX_LINES &&
+                (b.example?.layout?.lineCount ?: 0) <= TIP_EXAMPLE_MAX_LINES
+
+        if (example != null) {
+            for (g in TIP_SCALES) {
+                val b = build(g, withExample = true)
+                if (fits(b)) return b
+            }
+        }
+        for (g in TIP_SCALES) {
+            val b = build(g, withExample = false)
+            if (fits(b)) return b
+        }
+
+        var g = TIP_SCALES.last()
+        var block = build(g, withExample = false, bodyCut = TIP_BODY_MAX_LINES)
+        while (!fits(block) && g * TIP_LAST_STEP >= TIP_MIN_SCALE) {
+            g *= TIP_LAST_STEP
+            block = build(g, withExample = false, bodyCut = TIP_BODY_MAX_LINES)
+        }
+        return block
+    }
+
+    private fun buildTipBlock(
+        u: Float,
+        column: Int,
+        s: Float,
+        g: Float,
+        label: String,
+        title: String,
+        body: String?,
+        example: String?,
+        /** Null: the body is laid out in full. Otherwise cut at a word boundary to this many lines. */
+        bodyCut: Int?,
+    ): Block {
+        val k = s * g
+        val items = ArrayList<Item>(5)
+        val gaps = ArrayList<Float>(4)
+
+        items += textItem(
+            label, textPaint(fonts.label, POS_SIZE * u * s * max(g, TIP_LABEL_MIN_SCALE), POS_TRACKING),
+            TIP_LABEL_COLOR, column,
+            lineHeight = 1.2f, maxLines = 1, hyphenate = false, sample = SAMPLE_CAPS, ellipsize = true,
+        )
+        gaps += TIP_GAP_LABEL_RULE * u * k
+        items += DividerItem(
+            width = TIP_RULE_WIDTH * u,
+            thickness = max(1f, (DIVIDER_THICKNESS * u).roundToInt().toFloat()),
+            color = TIP_RULE_COLOR,
+        )
+        gaps += TIP_GAP_RULE_TITLE * u * k
+
+        val titleSize = fitTitle(title, TIP_TITLE_SIZE * u * k, HEAD_ABS_MIN * u, column)
+        val titleItem = textItem(
+            withBreakHints(title), titlePaint(titleSize), Color.WHITE, column,
+            lineHeight = TITLE_LINE_HEIGHT, maxLines = TIP_TITLE_MAX_LINES, hyphenate = false,
+            sample = SAMPLE_LOWER,
+            ellipsize = true, // safety net only; fitTitle keeps real titles from reaching it
+        )
+        items += titleItem
+
+        var bodyItem: TextItem? = null
+        if (body != null) {
+            gaps += TIP_GAP_TITLE_BODY * u * k
+            val paint = textPaint(fonts.body, DEFINITION_SIZE * u * k, BODY_TRACKING)
+            val text = if (bodyCut != null) {
+                truncateAtWord(body, paint, column, DEFINITION_LINE_HEIGHT, bodyCut)
+            } else {
+                body
+            }
+            bodyItem = textItem(
+                text, paint, TIP_BODY_COLOR, column,
+                lineHeight = DEFINITION_LINE_HEIGHT, maxLines = Int.MAX_VALUE, hyphenate = true,
+                sample = SAMPLE_LOWER, truncated = text != body,
+            )
+            items += bodyItem
+        }
+
+        var exampleItem: TextItem? = null
+        if (example != null) {
+            gaps += (if (body != null) TIP_GAP_BODY_EXAMPLE else TIP_GAP_TITLE_BODY) * u * k
+            // Manrope has no italic cut, so the example is a synthetic oblique of Manrope Regular.
+            val paint = textPaint(fonts.body, TIP_EXAMPLE_SIZE * u * k, BODY_TRACKING).apply {
+                textSkewX = ITALIC_SKEW
+            }
+            exampleItem = textItem(
+                example, paint, TIP_EXAMPLE_COLOR, column,
+                lineHeight = EXAMPLE_LINE_HEIGHT, maxLines = Int.MAX_VALUE, hyphenate = true,
+                sample = SAMPLE_LOWER,
+            )
+            items += exampleItem
+        }
+
+        return Block(
+            items = items,
+            gaps = gaps.toFloatArray(),
+            head = titleItem,
+            headSizePx = titleSize,
+            exampleShown = exampleItem != null,
+            definition = bodyItem,
+            example = exampleItem,
+            bandTop = TIP_BAND_TOP,
+            bandFraction = TIP_BAND_FRACTION,
+        )
     }
 
     /** The definition may take a 5th line only once the body has shrunk to ≤ 85%. */
@@ -395,8 +557,8 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
 
     /** Centres the block on 0.50 H, keeping it inside the band when it can't fully fit. */
     private fun place(block: Block, width: Int, height: Int): Frame {
-        val bandTop = height * BAND_TOP
-        val bandBottom = height * (BAND_TOP + BAND_FRACTION)
+        val bandTop = height * block.bandTop
+        val bandBottom = height * (block.bandTop + block.bandFraction)
         var y = height / 2f - block.contentHeight / 2f
         if (y < bandTop) y = bandTop
         if (y + block.contentHeight > bandBottom) y = max(bandTop, bandBottom - block.contentHeight)
@@ -435,15 +597,18 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
      * boundary (after a space or a hyphen), so no word is broken in the middle. Token widths are
      * checked first as a cheap early exit.
      */
-    private fun headwordFits(text: String, size: Float, column: Int): Boolean {
-        val paint = wordPaint(size)
+    private fun headwordFits(text: String, size: Float, column: Int): Boolean =
+        tokensFit(text, wordPaint(size), column, HEAD_LINE_HEIGHT, HEAD_MAX_LINES)
+
+    /** The check behind [headwordFits] and [titleFits]: see there. */
+    private fun tokensFit(text: String, paint: TextPaint, column: Int, lineHeight: Float, maxLines: Int): Boolean {
         val limit = column - 1f
         for (token in headwordTokens(text)) {
             if (paint.measureText(token) > limit) return false
         }
         val display = withBreakHints(text)
-        val layout = buildLayout(display, paint, column, HEAD_LINE_HEIGHT, Int.MAX_VALUE, hyphenate = false, ellipsize = false)
-        if (layout.lineCount > HEAD_MAX_LINES) return false
+        val layout = buildLayout(display, paint, column, lineHeight, Int.MAX_VALUE, hyphenate = false, ellipsize = false)
+        if (layout.lineCount > maxLines) return false
         for (i in 0 until layout.lineCount) {
             if (layout.getLineWidth(i) > column + 0.5f) return false
             if (i < layout.lineCount - 1 && !isTokenBoundary(display, layout.getLineEnd(i))) return false
@@ -617,6 +782,39 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
             add(BODY_MIN_SCALE)
         }
 
+        // Tips: band (fractions of H), sizes (fractions of the reference width) and spacing
+        private const val TIP_BAND_TOP = 0.33f
+        private const val TIP_BAND_FRACTION = 0.34f
+        /** Title is about 0.55× the vocab headword. */
+        private const val TIP_TITLE_SIZE = 0.55f * HEAD_TARGET
+        private const val TIP_EXAMPLE_SIZE = 0.036f
+        /** 24 dp on the 411 dp-wide reference phone. */
+        private const val TIP_RULE_WIDTH = 24f / 411f
+        private const val TIP_GAP_LABEL_RULE = 0.026f
+        private const val TIP_GAP_RULE_TITLE = 0.034f
+        private const val TIP_GAP_TITLE_BODY = 0.040f
+        private const val TIP_GAP_BODY_EXAMPLE = 0.032f
+        private const val TITLE_TRACKING = -0.005f
+        private const val TITLE_LINE_HEIGHT = 1.10f
+        private const val ITALIC_SKEW = -0.2f
+        private const val TIP_TITLE_MAX_LINES = 3
+        private const val TIP_BODY_MAX_LINES = 5
+        private const val TIP_EXAMPLE_MAX_LINES = 2
+        private const val TIP_LABEL_MIN_SCALE = 0.85f
+        private const val TIP_STEP = 0.04f
+        private const val TIP_MIN_SCALE_STEPPED = 0.60f
+        private const val TIP_LAST_STEP = 0.96f
+        private const val TIP_MIN_SCALE = 0.30f
+
+        /** Global tip scales tried in order: 100%, 96%, … 60%. */
+        private val TIP_SCALES: List<Float> = buildList {
+            var i = 0
+            while (1f - i * TIP_STEP >= TIP_MIN_SCALE_STEPPED - EPS) {
+                add(1f - i * TIP_STEP)
+                i++
+            }
+        }
+
         private const val MIN_SCALE = 0.5f
         private const val MAX_SCALE = 2.0f
         private const val CACHE_SIZE = 6
@@ -627,6 +825,12 @@ class WallpaperRenderer(private val fonts: Typefaces.Set) {
         private val EXAMPLE_COLOR = Color.rgb(0x9A, 0x9A, 0x9A)
         private val EMPTY_MESSAGE_COLOR = Color.rgb(0x8A, 0x8A, 0x8A)
         private val DIVIDER_COLOR = Color.argb(46, 0xFF, 0xFF, 0xFF) // white @ 18%
+
+        // Tip colours: white at 60% (label), 100% (title), 85% (body), 55% (example), 20% (rule)
+        private val TIP_LABEL_COLOR = Color.argb(153, 0xFF, 0xFF, 0xFF)
+        private val TIP_BODY_COLOR = Color.argb(217, 0xFF, 0xFF, 0xFF)
+        private val TIP_EXAMPLE_COLOR = Color.argb(140, 0xFF, 0xFF, 0xFF)
+        private val TIP_RULE_COLOR = Color.argb(51, 0xFF, 0xFF, 0xFF)
 
         // Glyph samples for optical ascender / descender lines
         private const val SAMPLE_LOWER = "Hdlbkfth"

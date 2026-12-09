@@ -2,7 +2,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import * as db from "./db";
 import type { Env } from "./env";
-import { addWordsShape, listWordsShape, markKnownShape, removeWordShape } from "./validate";
+import {
+  addTipsShape,
+  addWordsShape,
+  listTipsShape,
+  listWordsShape,
+  markKnownShape,
+  removeWordShape,
+} from "./validate";
 
 function ok(data: object): CallToolResult {
   return {
@@ -32,15 +39,42 @@ export function createServer(env: Env): McpServer {
   );
 
   server.registerTool(
+    "add_tips",
+    {
+      title: "Add tips",
+      description:
+        "Add short, memorable NMAT/CAT exam tips (rules of thumb, traps, grammar rules) for Jay's wallpaper. " +
+        "Title ≤80 chars, body ≤220 chars, tag like LR/Grammar/Quant/VA/Strategy. " +
+        "Matching is case-insensitive on the title: an existing tip gets its body/tag/example updated. " +
+        "1–100 tips per call.",
+      inputSchema: addTipsShape,
+    },
+    async ({ tips }) => ok(await db.upsertTips(env.DB, tips)),
+  );
+
+  server.registerTool(
     "list_words",
     {
       title: "List words",
       description:
         "Search or filter Jay's vocabulary list. query matches word or definition " +
-        "(case-insensitive). Results are newest first. Returns { total, words }.",
+        "(case-insensitive). kind limits results to words or tips. Results are newest first. " +
+        "Returns { total, words }.",
       inputSchema: listWordsShape,
     },
     async (args) => ok(await db.listWords(env.DB, args)),
+  );
+
+  server.registerTool(
+    "list_tips",
+    {
+      title: "List tips",
+      description:
+        "Search or filter the exam tips (kind = tip). query matches title or body " +
+        "(case-insensitive). Results are newest first. Returns { total, words } where each item is a tip.",
+      inputSchema: listTipsShape,
+    },
+    async (args) => ok(await db.listWords(env.DB, { ...args, kind: "tip" })),
   );
 
   server.registerTool(
@@ -48,8 +82,8 @@ export function createServer(env: Env): McpServer {
     {
       title: "Mark known",
       description:
-        "Mark a word as known (takes it out of wallpaper rotation), or pass known: false " +
-        "to put it back. Identify the word by word or id.",
+        "Mark a word or tip as known (takes it out of wallpaper rotation), or pass known: false " +
+        "to put it back. Identify a word by word or id. Tips have no word key, so identify them by id.",
       inputSchema: markKnownShape,
     },
     async ({ word, id, known }) => {
@@ -63,7 +97,9 @@ export function createServer(env: Env): McpServer {
     "remove_word",
     {
       title: "Remove word",
-      description: "Delete a word from the list permanently. Identify it by word or id.",
+      description:
+        "Delete a word or tip from the list permanently. Identify a word by word or id. " +
+        "Tips have no word key, so identify them by id.",
       inputSchema: removeWordShape,
     },
     async ({ word, id }) => {
@@ -78,8 +114,8 @@ export function createServer(env: Env): McpServer {
     {
       title: "Stats",
       description:
-        "Totals for the vocabulary list: total, known vs learning, counts per source, " +
-        "last added time, and the 5 most-shown words.",
+        "Totals for the list: total, known vs learning, counts per kind (word, tip), counts per source, " +
+        "last added time, and the 5 most-shown rows.",
     },
     async () => ok(await db.stats(env.DB)),
   );

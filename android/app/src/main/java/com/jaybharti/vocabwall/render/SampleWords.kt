@@ -45,5 +45,15 @@ object SampleWords {
         example = "He accepted the invitation with alacrity.",
     )
 
+    val tipDefinitely = RenderWord(
+        word = "'Definitely' options are usually traps",
+        partOfSpeech = null,
+        definition = "In Indian LR sets, an option claiming something must definitely be true " +
+            "is rarely correct unless every case forces it.",
+        example = null,
+        isTip = true,
+        tag = "LR",
+    )
+
     val all: List<RenderWord> = listOf(laconic, obsequious, incontrovertible, sanguine, ephemeral, alacrity)
 }
