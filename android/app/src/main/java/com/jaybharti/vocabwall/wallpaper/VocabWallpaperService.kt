@@ -23,6 +23,8 @@ import com.jaybharti.vocabwall.render.WallpaperRenderer
 import com.jaybharti.vocabwall.render.toRenderWord
 import com.jaybharti.vocabwall.rotation.CandidateWord
 import com.jaybharti.vocabwall.rotation.ItemRotator
+import com.jaybharti.vocabwall.rotation.RotationGate
+import com.jaybharti.vocabwall.rotation.RotationTrigger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -49,20 +51,6 @@ class VocabWallpaperService : WallpaperService() {
     private val renderer: WallpaperRenderer by lazy { WallpaperRenderer(Typefaces.get(applicationContext)) }
 
     override fun onCreateEngine(): Engine = VocabEngine()
-
-    private enum class Trigger {
-        /** Screen on / unlock: 4 s debounce. */
-        SCREEN,
-
-        /** Interval elapsed (timer tick or became visible after the interval). */
-        TIMER,
-
-        /** Explicit request from the app ("Mark current word known", "next word"). */
-        REQUEST,
-
-        /** The current word is known, deleted, or there is none yet. */
-        REPLACE,
-    }
 
     private class Rotation(val id: Long, val word: RenderWord)
 
@@ -106,7 +94,7 @@ class VocabWallpaperService : WallpaperService() {
         private val screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> rotate(Trigger.SCREEN)
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> rotate(RotationTrigger.SCREEN)
                 }
             }
         }
@@ -136,7 +124,9 @@ class VocabWallpaperService : WallpaperService() {
                 )
                 receiverRegistered = true
                 scope.launch {
-                    settings.rotateRequests.collect { rotate(Trigger.REQUEST, currentIdSetting()) }
+                    // The id was fixed when the request was made, not when this engine receives it:
+                    // a second engine (lock screen) or a REPLACE rotation may have moved on already.
+                    settings.rotateRequests.collect { awayFrom -> rotate(RotationTrigger.REQUEST, awayFrom) }
                 }
             }
             scope.launch { settings.changes.collect { applySettings() } }
@@ -170,7 +160,7 @@ class VocabWallpaperService : WallpaperService() {
                 drawCurrent()
                 if (!isPreview) {
                     val elapsed = System.currentTimeMillis() - graph.settings.lastRotationAt
-                    if (elapsed < 0 || elapsed >= intervalMs()) rotate(Trigger.TIMER) else scheduleTimer()
+                    if (elapsed < 0 || elapsed >= intervalMs()) rotate(RotationTrigger.TIMER) else scheduleTimer()
                 }
             } else {
                 mainHandler.removeCallbacks(tick)
@@ -254,7 +244,7 @@ class VocabWallpaperService : WallpaperService() {
             if (firstActive != null) {
                 // Keep showing the old word (if any) until the replacement is chosen.
                 if (entity != null) present(entity.id, entity.toRenderWord())
-                rotate(Trigger.REPLACE, id)
+                rotate(RotationTrigger.REPLACE, id)
             } else {
                 // Nothing active: keep a known word on screen rather than the "connect" empty state.
                 present(entity?.id, entity?.toRenderWord())
@@ -278,10 +268,10 @@ class VocabWallpaperService : WallpaperService() {
 
         private fun onTick() {
             if (!visible || isPreview) return
-            rotate(Trigger.TIMER)
+            rotate(RotationTrigger.TIMER)
         }
 
-        private fun rotate(trigger: Trigger, replacingId: Long? = null) {
+        private fun rotate(trigger: RotationTrigger, replacingId: Long? = null) {
             if (isPreview) return
             val interval = intervalMs()
             scope.launch {
@@ -297,18 +287,18 @@ class VocabWallpaperService : WallpaperService() {
         }
 
         /** Runs on IO under [rotationLock]. Returns null when this trigger should not rotate. */
-        private suspend fun rotateLocked(trigger: Trigger, replacingId: Long?, interval: Long): Rotation? {
+        private suspend fun rotateLocked(trigger: RotationTrigger, replacingId: Long?, interval: Long): Rotation? {
             val settings = graph.settings
             val now = System.currentTimeMillis()
-            val since = now - settings.lastRotationAt
-            val recent = { window: Long -> since in 0L until window }
-            when (trigger) {
-                Trigger.SCREEN -> if (recent(SCREEN_DEBOUNCE_MS)) return null
-                Trigger.TIMER -> if (recent(interval - TIMER_SLACK_MS)) return null
-                Trigger.REQUEST ->
-                    if (currentIdSetting() != replacingId || recent(REQUEST_DEBOUNCE_MS)) return null
-                Trigger.REPLACE -> if (currentIdSetting() != replacingId) return null
-            }
+            val allowed = RotationGate.allows(
+                trigger = trigger,
+                nowMs = now,
+                lastRotationAtMs = settings.lastRotationAt,
+                intervalMs = interval,
+                currentId = currentIdSetting(),
+                replacingId = replacingId,
+            )
+            if (!allowed) return null
 
             val active = graph.repository.activeWords()
             if (active.isEmpty()) return null
@@ -442,9 +432,6 @@ class VocabWallpaperService : WallpaperService() {
     private companion object {
         const val TAG = "VocabWallpaper"
 
-        const val SCREEN_DEBOUNCE_MS = 4_000L
-        const val REQUEST_DEBOUNCE_MS = 1_000L
-        const val TIMER_SLACK_MS = 1_000L
         const val MIN_TIMER_DELAY_MS = 1_000L
 
         const val FADE_OUT_MS = 250L

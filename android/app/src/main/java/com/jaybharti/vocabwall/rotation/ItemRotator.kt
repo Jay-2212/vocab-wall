@@ -21,10 +21,12 @@ data class RotationPick(val id: Long, val isTip: Boolean)
 /** How often a tip replaces a word. */
 object TipFrequency {
     const val OFF = 0
-    const val DEFAULT = 4
 
-    /** Allowed values: Off, 1 in 3, 1 in 4, 1 in 6. */
-    val OPTIONS: List<Int> = listOf(OFF, 3, 4, 6)
+    /** 1 in 2: strict alternation, word, tip, word, tip. */
+    const val DEFAULT = 2
+
+    /** Allowed values: Off, 1 in 2, 1 in 3, 1 in 4, 1 in 6. */
+    val OPTIONS: List<Int> = listOf(OFF, 2, 3, 4, 6)
 
     fun sanitize(every: Int): Int = if (every in OPTIONS) every else DEFAULT
 }
@@ -32,7 +34,8 @@ object TipFrequency {
 /**
  * Mixes tips into the word rotation. Pure Kotlin, no Android deps.
  *
- * With `tipsEvery = N` (3, 4 or 6) every Nth item is a tip: N-1 words, then one tip, repeating.
+ * With `tipsEvery = N` (2, 3, 4 or 6) every Nth item is a tip: N-1 words, then one tip, repeating.
+ * N = 2 alternates word, tip, word, tip.
  * Within each kind the pick is weighted-random without repeats until that kind's cycle ends
  * ([WordRotator]). If there are no tips the rotation shows words only (and the counter waits at
  * "tip is next", so the first tip appears right after tips arrive). If there are no words but

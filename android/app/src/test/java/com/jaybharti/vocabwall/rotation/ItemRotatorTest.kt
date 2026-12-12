@@ -100,7 +100,7 @@ class ItemRotatorTest {
         assertEquals(TipFrequency.DEFAULT, TipFrequency.sanitize(5))
         assertEquals(TipFrequency.OFF, TipFrequency.sanitize(0))
         assertFalse(TipFrequency.OPTIONS.contains(5))
-        // An unknown value behaves like the default (1 in 4).
-        assertEquals(100, run(400, 5).count { it.isTip })
+        // An unknown value behaves like the default (1 in 2).
+        assertEquals(200, run(400, 5).count { it.isTip })
     }
 }

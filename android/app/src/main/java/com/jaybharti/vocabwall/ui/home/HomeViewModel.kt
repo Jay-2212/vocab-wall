@@ -109,7 +109,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val ok = setKnownSafely(word.id, true)
             previewOverrideId.value = null
-            graph.settings.requestRotate()
+            // The engine already replaces a known word when Room reports it; only rotate if it is still showing.
+            graph.settings.requestRotate(awayFromId = word.id)
             if (ok) _messages.emit(UiMessage(app.getString(R.string.ui_marked_known, word.word), undoKnownId = word.id))
         }
     }

@@ -90,7 +90,7 @@ jobs:
           if [ "$REF_TYPE" = "tag" ]; then
             VERSION_NAME="${REF_NAME#v}"
           else
-            VERSION_NAME="0.1.0-dev.${RUN_NUMBER}"
+            VERSION_NAME="0.2.1-dev.${RUN_NUMBER}"
           fi
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$RUN_NUMBER" >> "$GITHUB_ENV"

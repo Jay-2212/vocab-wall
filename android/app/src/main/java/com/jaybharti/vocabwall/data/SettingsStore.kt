@@ -26,7 +26,7 @@ data class Settings(
     val lastSyncCount: Int = 0,
     val lastSyncError: String? = null,
     val currentWordId: Long? = null,
-    /** Every Nth item shown is a tip: 3, 4 or 6; 0 = tips off. See [TipFrequency]. */
+    /** Every Nth item shown is a tip: 2, 3, 4 or 6; 0 = tips off. See [TipFrequency]. */
     val tipsEvery: Int = TipFrequency.DEFAULT,
 ) {
     val isConfigured: Boolean get() = workerUrl.isNotBlank() && token.isNotBlank()
@@ -77,13 +77,16 @@ class SettingsStore(context: Context) {
     /** Emits after any `set*` call. */
     val changes: SharedFlow<Unit> = _changes.asSharedFlow()
 
-    private val _rotateRequests = MutableSharedFlow<Unit>(
+    private val _rotateRequests = MutableSharedFlow<Long?>(
         replay = 0,
         extraBufferCapacity = 4,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    /** Emits when the UI asks the wallpaper to show the next word. */
-    val rotateRequests: SharedFlow<Unit> = _rotateRequests.asSharedFlow()
+    /**
+     * Emits when the UI asks the wallpaper to show the next item. The value is the id the UI wants
+     * rotated away from, captured when the request is made (null = nothing was showing).
+     */
+    val rotateRequests: SharedFlow<Long?> = _rotateRequests.asSharedFlow()
 
     fun current(): Settings = settings.value
 
@@ -152,12 +155,17 @@ class SettingsStore(context: Context) {
 
     fun saveCycleState(state: CycleState) {
         val editor = plain.edit()
+        putWordCycle(editor, state)
+        editor.apply()
+    }
+
+    private fun putWordCycle(editor: SharedPreferences.Editor, state: CycleState) {
+        editor
             .putInt(KEY_CYCLE_INDEX, state.cycleIndex)
             .putString(KEY_CYCLE_REMAINING, state.remaining.joinToString(","))
             .putString(KEY_CYCLE_IDS, state.cycleIds.joinToString(","))
         val last = state.lastId
         if (last == null) editor.remove(KEY_CYCLE_LAST_ID) else editor.putLong(KEY_CYCLE_LAST_ID, last)
-        editor.apply()
     }
 
     fun loadRotationState(): RotationState = RotationState(
@@ -171,10 +179,12 @@ class SettingsStore(context: Context) {
         sinceTip = plain.getInt(KEY_SINCE_TIP, 0),
     )
 
+    /** Writes the word cycle, tip cycle and tip counter in one editor, so a kill can't leave them out of step. */
     fun saveRotationState(state: RotationState) {
-        saveCycleState(state.words)
         val tips = state.tips
         val editor = plain.edit()
+        putWordCycle(editor, state.words)
+        editor
             .putInt(KEY_TIP_CYCLE_INDEX, tips.cycleIndex)
             .putString(KEY_TIP_CYCLE_REMAINING, tips.remaining.joinToString(","))
             .putString(KEY_TIP_CYCLE_IDS, tips.cycleIds.joinToString(","))
@@ -191,8 +201,14 @@ class SettingsStore(context: Context) {
             plain.edit().putLong(KEY_LAST_ROTATION_AT, value).apply()
         }
 
-    fun requestRotate() {
-        _rotateRequests.tryEmit(Unit)
+    /**
+     * Asks the wallpaper to rotate away from [awayFromId] (default: the item showing now). Every engine
+     * drops the request if that item is no longer the current one, so a request after "Mark known"
+     * (the engine has already replaced the known item) or one delivered to both the home and the
+     * lock-screen engine rotates only once.
+     */
+    fun requestRotate(awayFromId: Long? = current().currentWordId) {
+        _rotateRequests.tryEmit(awayFromId)
     }
 
     // ---- internals

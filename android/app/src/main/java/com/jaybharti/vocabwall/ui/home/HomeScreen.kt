@@ -357,7 +357,7 @@ private fun IntervalSlider(minutes: Int, onChange: (Int) -> Unit) {
     )
 }
 
-/** Off / 1 in 3 / 1 in 4 / 1 in 6: how often a tip replaces a word. */
+/** Off / 1 in 2 / 1 in 3 / 1 in 4 / 1 in 6: how often a tip replaces a word. */
 @Composable
 private fun TipsSetting(everyN: Int, onChange: (Int) -> Unit) {
     val options = TipFrequency.OPTIONS
