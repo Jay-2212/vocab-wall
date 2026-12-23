@@ -40,6 +40,25 @@ object TipFrequency {
 }
 
 /**
+ * The fixed 1-in-N cadence, shared by [ItemRotator] (cycle fallback) and [SmartRotator], so both
+ * follow exactly the same word/tip pattern.
+ */
+object TipCadence {
+    /** With 1 in [every] (or Off), is a tip due after [sinceTip] words? Callers check tips exist first. */
+    fun tipDue(every: Int, sinceTip: Int): Boolean = sinceTip >= every - 1
+
+    /**
+     * The counter after a word. While tips are missing it stops at "tip is next", so a long tip-less
+     * stretch does not queue up several tips in a row.
+     */
+    fun sinceAfterWord(every: Int, sinceTip: Int, tipsEnabled: Boolean): Int =
+        if (tipsEnabled) sinceTip + 1 else minOf(sinceTip + 1, maxOf(every - 1, 0))
+}
+
+/**
+ * Cycle-based rotation, used by the wallpaper only when the impression log can't be read
+ * (see [SmartRotator] for the normal path).
+ *
  * Mixes tips into the word rotation. Pure Kotlin, no Android deps.
  *
  * With `tipsEvery = N` (2, 3, 4 or 6) every Nth item is a tip: N-1 words, then one tip, repeating.
@@ -72,7 +91,7 @@ object ItemRotator {
                 behind -= floor(behind + 0.5)
                 behind < 0.0
             }
-            else -> state.sinceTip >= every - 1
+            else -> TipCadence.tipDue(every, state.sinceTip)
         }
 
         if (wantTip) {
@@ -87,8 +106,7 @@ object ItemRotator {
         // Cap the counter so a long tip-less stretch doesn't queue up several tips in a row.
         val since = when {
             every == TipFrequency.EVEN -> 0
-            tipsEnabled -> state.sinceTip + 1
-            else -> minOf(state.sinceTip + 1, maxOf(every - 1, 0))
+            else -> TipCadence.sinceAfterWord(every, state.sinceTip, tipsEnabled)
         }
         return RotationPick(pick.id, isTip = false) to state.copy(words = wordState, sinceTip = since)
     }
