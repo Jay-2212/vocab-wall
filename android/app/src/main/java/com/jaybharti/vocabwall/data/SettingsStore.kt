@@ -26,7 +26,7 @@ data class Settings(
     val lastSyncCount: Int = 0,
     val lastSyncError: String? = null,
     val currentWordId: Long? = null,
-    /** Every Nth item shown is a tip: 2, 3, 4 or 6; 0 = tips off. See [TipFrequency]. */
+    /** Every Nth item shown is a tip: 2, 3, 4 or 6; -1 = Even; 0 = tips off. See [TipFrequency]. */
     val tipsEvery: Int = TipFrequency.DEFAULT,
 ) {
     val isConfigured: Boolean get() = workerUrl.isNotBlank() && token.isNotBlank()

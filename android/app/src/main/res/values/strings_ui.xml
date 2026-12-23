@@ -55,8 +55,9 @@
     <string name="ui_font_value">%1$d%%</string>
     <string name="ui_tips">Tips</string>
     <string name="ui_tips_off">Off</string>
+    <string name="ui_tips_even">Even</string>
     <string name="ui_tips_every">1 in %1$d</string>
-    <string name="ui_tips_hint">How often a study tip replaces a word on the wall.</string>
+    <string name="ui_tips_hint">How often a study tip replaces a word. Even shows every word and tip about equally often.</string>
     <string name="ui_set_wallpaper">Set as wallpaper</string>
     <string name="ui_sync_now">Sync now</string>
     <string name="ui_syncing">Syncing…</string>

@@ -82,6 +82,24 @@ object WordRotator {
         )
     }
 
+    /**
+     * How far this pool has come: cycleIndex plus the share of the current cycle already shown,
+     * using the same rules as [next] (deleted ids dropped, mid-cycle arrivals added). A finished
+     * cycle counts as cycleIndex + 1, the same value the next cycle starts at.
+     */
+    fun progress(active: List<CandidateWord>, state: CycleState): Double {
+        val ids = active.map { it.id }.toSet()
+        if (ids.isEmpty()) return state.cycleIndex.toDouble()
+        val knownCycle: Set<Long> =
+            if (state.cycleIds.isNotEmpty()) state.cycleIds.toSet()
+            else state.remaining.toSet() + listOfNotNull(state.lastId)
+        val cycle = knownCycle.filter { it in ids }.toMutableSet()
+        val remaining = state.remaining.filter { it in ids }.toMutableSet()
+        ids.forEach { if (it !in cycle) { cycle.add(it); remaining.add(it) } }
+        if (remaining.isEmpty()) return state.cycleIndex + 1.0
+        return state.cycleIndex + (cycle.size - remaining.size).toDouble() / cycle.size
+    }
+
     private fun weight(w: CandidateWord): Double {
         val s = w.score
         return if (s.isNaN() || s < MIN_WEIGHT) MIN_WEIGHT else s

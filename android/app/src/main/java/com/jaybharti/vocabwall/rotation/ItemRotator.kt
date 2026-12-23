@@ -1,5 +1,6 @@
 package com.jaybharti.vocabwall.rotation
 
+import kotlin.math.floor
 import kotlin.random.Random
 
 /**
@@ -22,11 +23,18 @@ data class RotationPick(val id: Long, val isTip: Boolean)
 object TipFrequency {
     const val OFF = 0
 
-    /** 1 in 2: strict alternation, word, tip, word, tip. */
-    const val DEFAULT = 2
+    /**
+     * Even: every item (word or tip) comes round equally often. The mix follows the pool sizes,
+     * so 45 words and 169 tips give about one word per five cards, and a small word pool no longer
+     * repeats several times for every pass through the tips.
+     */
+    const val EVEN = -1
 
-    /** Allowed values: Off, 1 in 2, 1 in 3, 1 in 4, 1 in 6. */
-    val OPTIONS: List<Int> = listOf(OFF, 2, 3, 4, 6)
+    /** Even is the default (0.2.2+). A fixed 1-in-N keeps its exact cadence. */
+    const val DEFAULT = EVEN
+
+    /** Allowed values: Off, Even, 1 in 2, 1 in 3, 1 in 4, 1 in 6. */
+    val OPTIONS: List<Int> = listOf(OFF, EVEN, 2, 3, 4, 6)
 
     fun sanitize(every: Int): Int = if (every in OPTIONS) every else DEFAULT
 }
@@ -56,6 +64,14 @@ object ItemRotator {
         val wantTip = when {
             !tipsEnabled -> false
             words.isEmpty() -> true
+            every == TipFrequency.EVEN -> {
+                // Show whichever kind is further behind in its own cycle, so the two cycles run at
+                // the same pace and every item is shown about as often as every other. Only the
+                // fraction matters: whole cycles counted under an older setting are ignored.
+                var behind = WordRotator.progress(tips, state.tips) - WordRotator.progress(words, state.words)
+                behind -= floor(behind + 0.5)
+                behind < 0.0
+            }
             else -> state.sinceTip >= every - 1
         }
 
@@ -69,7 +85,11 @@ object ItemRotator {
         val (pick, wordState) = WordRotator.next(words, state.words, random)
         if (pick == null) return null to state.copy(words = wordState)
         // Cap the counter so a long tip-less stretch doesn't queue up several tips in a row.
-        val since = if (tipsEnabled) state.sinceTip + 1 else minOf(state.sinceTip + 1, maxOf(every - 1, 0))
+        val since = when {
+            every == TipFrequency.EVEN -> 0
+            tipsEnabled -> state.sinceTip + 1
+            else -> minOf(state.sinceTip + 1, maxOf(every - 1, 0))
+        }
         return RotationPick(pick.id, isTip = false) to state.copy(words = wordState, sinceTip = since)
     }
 }

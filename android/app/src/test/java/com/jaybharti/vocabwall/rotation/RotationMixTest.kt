@@ -185,11 +185,11 @@ class RotationMixTest {
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    fun oneInTwoIsTheDefaultAndAnOption() {
-        assertEquals(2, TipFrequency.DEFAULT)
-        assertEquals(listOf(0, 2, 3, 4, 6), TipFrequency.OPTIONS)
+    fun evenIsTheDefaultAndOneInTwoAnOption() {
+        assertEquals(TipFrequency.EVEN, TipFrequency.DEFAULT)
+        assertEquals(listOf(0, -1, 2, 3, 4, 6), TipFrequency.OPTIONS)
         assertEquals(2, TipFrequency.sanitize(2))
-        assertEquals(2, TipFrequency.sanitize(99))
+        assertEquals(TipFrequency.EVEN, TipFrequency.sanitize(99))
         assertEquals(0, TipFrequency.sanitize(0))
         assertEquals(3, TipFrequency.sanitize(3))
     }

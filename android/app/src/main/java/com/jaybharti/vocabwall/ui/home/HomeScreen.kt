@@ -357,12 +357,16 @@ private fun IntervalSlider(minutes: Int, onChange: (Int) -> Unit) {
     )
 }
 
-/** Off / 1 in 2 / 1 in 3 / 1 in 4 / 1 in 6: how often a tip replaces a word. */
+/** Off / Even / 1 in 2 / 1 in 3 / 1 in 4 / 1 in 6: how often a tip replaces a word. */
 @Composable
 private fun TipsSetting(everyN: Int, onChange: (Int) -> Unit) {
     val options = TipFrequency.OPTIONS
     val labels = options.map { n ->
-        if (n == TipFrequency.OFF) stringResource(R.string.ui_tips_off) else stringResource(R.string.ui_tips_every, n)
+        when (n) {
+            TipFrequency.OFF -> stringResource(R.string.ui_tips_off)
+            TipFrequency.EVEN -> stringResource(R.string.ui_tips_even)
+            else -> stringResource(R.string.ui_tips_every, n)
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(

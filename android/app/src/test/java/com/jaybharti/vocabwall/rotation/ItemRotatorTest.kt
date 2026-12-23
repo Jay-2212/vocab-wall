@@ -100,7 +100,44 @@ class ItemRotatorTest {
         assertEquals(TipFrequency.DEFAULT, TipFrequency.sanitize(5))
         assertEquals(TipFrequency.OFF, TipFrequency.sanitize(0))
         assertFalse(TipFrequency.OPTIONS.contains(5))
-        // An unknown value behaves like the default (1 in 2).
-        assertEquals(200, run(400, 5).count { it.isTip })
+        // An unknown value behaves like the default (Even): 30 words + 10 tips -> 1 tip in 4.
+        assertEquals(100, run(400, 5).count { it.isTip })
+    }
+
+    @Test
+    fun evenShowsEveryItemAboutEquallyOften() {
+        // The real pool on 2026-12-23: 45 words, 169 tips.
+        val w = (1L..45L).map { CandidateWord(it, 1.0) }
+        val t = (1001L..1169L).map { CandidateWord(it, 1.0) }
+        val picks = run(2 * 214, TipFrequency.EVEN, words = w, tips = t)
+        val counts = picks.groupingBy { it.id }.eachCount()
+        // Two full joint cycles: every word and every tip exactly twice.
+        assertEquals(214, counts.size)
+        assertTrue(counts.values.all { it == 2 })
+        // Words are spread out, never bunched: no two words back to back.
+        assertTrue(picks.zipWithNext().none { (a, b) -> !a.isTip && !b.isTip })
+        assertEquals(90, picks.count { !it.isTip })
+    }
+
+    @Test
+    fun evenWithMoreWordsThanTipsSpreadsTheTips() {
+        val picks = run(80, TipFrequency.EVEN) // 30 words, 10 tips
+        assertEquals(20, picks.count { it.isTip })
+        assertTrue(picks.zipWithNext().none { (a, b) -> a.isTip && b.isTip })
+    }
+
+    @Test
+    fun evenIgnoresWholeCyclesCountedUnderAnOlderSetting() {
+        // Words already went round 7 times under 1-in-2, tips once: Even must not show only tips.
+        val w = (1L..45L).map { CandidateWord(it, 1.0) }
+        val t = (1001L..1169L).map { CandidateWord(it, 1.0) }
+        var state = RotationState(words = CycleState(cycleIndex = 7), tips = CycleState(cycleIndex = 1))
+        val random = Random(3)
+        val picks = (1..40).map {
+            val (p, next) = ItemRotator.next(w, t, TipFrequency.EVEN, state, random)
+            state = next
+            p!!
+        }
+        assertTrue(picks.count { !it.isTip } in 6..12)
     }
 }
