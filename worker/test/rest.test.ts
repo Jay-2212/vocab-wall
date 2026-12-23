@@ -88,6 +88,8 @@ describe("POST /api/words", () => {
       part_of_speech: "adjective",
       known: false,
       times_shown: 0,
+      total_visible_ms: 0,
+      last_shown_at: null,
       weight: 1,
       source: "test",
     });
@@ -232,12 +234,87 @@ describe("POST /api/words/:id/known and /shown", () => {
     expect(res.status).toBe(400);
   });
 
-  it("increments times_shown", async () => {
+  it("increments times_shown (old clients: no body or {})", async () => {
     const added = (await (await postJson("/api/words", laconic)).json()) as any;
     const id = added.words[0].id;
+    const before = Date.now();
     await api(`/api/words/${id}/shown`, { method: "POST" });
-    const res = await api(`/api/words/${id}/shown`, { method: "POST" });
-    expect(await res.json()).toEqual({ id, times_shown: 2 });
+    const res = await postJson(`/api/words/${id}/shown`, {});
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body).toMatchObject({ id, times_shown: 2, total_visible_ms: 0 });
+    expect(Date.parse(body.last_shown_at)).toBeGreaterThanOrEqual(before - 1000);
     expect((await api(`/api/words/999999/shown`, { method: "POST" })).status).toBe(404);
+    expect((await postJson(`/api/words/999999/shown`, { visible_ms: 5 })).status).toBe(404);
+  });
+});
+
+describe("POST /api/words/:id/shown with an impression body", () => {
+  async function addOne(): Promise<number> {
+    const added = (await (await postJson("/api/words", laconic)).json()) as any;
+    return added.words[0].id;
+  }
+
+  it("adds visible_ms and stores shown_at, exposed in GET /api/words", async () => {
+    const id = await addOne();
+    let res = await postJson(`/api/words/${id}/shown`, { visible_ms: 12_500, shown_at: "2026-12-23T10:00:00.000Z" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      id,
+      times_shown: 1,
+      total_visible_ms: 12_500,
+      last_shown_at: "2026-12-23T10:00:00.000Z",
+    });
+    // Offsets are normalised to UTC.
+    res = await postJson(`/api/words/${id}/shown`, { visible_ms: 500, shown_at: "2026-12-23T18:15:00+05:30" });
+    expect(await res.json()).toEqual({
+      id,
+      times_shown: 2,
+      total_visible_ms: 13_000,
+      last_shown_at: "2026-12-23T12:45:00.000Z",
+    });
+
+    const list = (await (await api("/api/words")).json()) as any;
+    expect(list.words[0]).toMatchObject({ id, times_shown: 2, total_visible_ms: 13_000, last_shown_at: "2026-12-23T12:45:00.000Z" });
+  });
+
+  it("a late offline report never moves last_shown_at backwards", async () => {
+    const id = await addOne();
+    await postJson(`/api/words/${id}/shown`, { visible_ms: 1000, shown_at: "2026-12-23T12:00:00Z" });
+    const res = await postJson(`/api/words/${id}/shown`, { visible_ms: 2000, shown_at: "2026-12-22T08:00:00Z" });
+    expect(await res.json()).toMatchObject({ times_shown: 2, total_visible_ms: 3000, last_shown_at: "2026-12-23T12:00:00.000Z" });
+  });
+
+  it("caps visible_ms at 24 h and clamps a future shown_at to now", async () => {
+    const id = await addOne();
+    const before = Date.now();
+    const res = await postJson(`/api/words/${id}/shown`, { visible_ms: 10 * 86_400_000, shown_at: "2099-01-01T00:00:00Z" });
+    const body = (await res.json()) as any;
+    expect(body.total_visible_ms).toBe(86_400_000);
+    expect(Date.parse(body.last_shown_at)).toBeLessThanOrEqual(Date.now() + 1000);
+    expect(Date.parse(body.last_shown_at)).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it("rejects bad values with 400 and changes nothing", async () => {
+    const id = await addOne();
+    for (const bad of [{ visible_ms: -1 }, { visible_ms: 1.5 }, { visible_ms: "10" }, { shown_at: "yesterday" }, { shown_at: 5 }]) {
+      const res = await postJson(`/api/words/${id}/shown`, bad);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).error).toBe("invalid_body");
+    }
+    const bad = await api(`/api/words/${id}/shown`, { method: "POST", body: "{not json", headers: { "Content-Type": "application/json" } });
+    expect(bad.status).toBe(400);
+    const list = (await (await api("/api/words")).json()) as any;
+    expect(list.words[0]).toMatchObject({ times_shown: 0, total_visible_ms: 0, last_shown_at: null });
+  });
+
+  it("still requires the token", async () => {
+    const id = await addOne();
+    const res = await SELF.fetch(`${BASE}/api/words/${id}/shown`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visible_ms: 1000 }),
+    });
+    expect(res.status).toBe(401);
   });
 });

@@ -99,6 +99,18 @@ export const removeWordShape = { ...wordRef };
 
 export const KnownBody = z.object({ known: z.boolean().optional() });
 
+/** Longest single impression the server records (the phone caps it too). */
+export const MAX_VISIBLE_MS = 86_400_000;
+
+/**
+ * Body of POST /api/words/:id/shown. Both fields are optional so old clients sending `{}` keep working.
+ * visible_ms: how long the item was really on screen. shown_at: when the impression started.
+ */
+export const ShownBody = z.object({
+  visible_ms: z.number().int().min(0).optional(),
+  shown_at: z.iso.datetime({ offset: true }).optional(),
+});
+
 export function formatIssues(error: z.ZodError): { path: string; message: string }[] {
   return error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
 }

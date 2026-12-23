@@ -3,7 +3,18 @@ import { isAuthorized, unauthorized } from "./auth";
 import * as db from "./db";
 import type { Env } from "./env";
 import { createServer } from "./mcp";
-import { AddTipsInput, AddWordsInput, KindParam, KnownBody, TipInput, WordInput, formatIssues, type Kind } from "./validate";
+import {
+  AddTipsInput,
+  AddWordsInput,
+  KindParam,
+  KnownBody,
+  MAX_VISIBLE_MS,
+  ShownBody,
+  TipInput,
+  WordInput,
+  formatIssues,
+  type Kind,
+} from "./validate";
 import { scoreWord } from "./weights";
 import { createPairCode, redeemPairCode } from "./pair";
 
@@ -66,7 +77,7 @@ async function handleApi(request: Request, env: Env, path: string): Promise<Resp
     if (request.method !== "POST") return methodNotAllowed("POST");
     const id = Number(m[1]);
     if (!Number.isSafeInteger(id) || id <= 0) return notFound();
-    return m[2] === "known" ? postKnown(request, env, id) : postShown(env, id);
+    return m[2] === "known" ? postKnown(request, env, id) : postShown(request, env, id);
   }
   return notFound();
 }
@@ -124,8 +135,18 @@ async function postKnown(request: Request, env: Env, id: number): Promise<Respon
   return row ? json(row) : notFound();
 }
 
-async function postShown(env: Env, id: number): Promise<Response> {
-  const row = await db.incrementShown(env.DB, id);
+/**
+ * One impression from the phone. Body optional: `{}` or no body counts a show now with 0 ms.
+ * visible_ms is capped at 24 h; a shown_at in the future is clamped to now.
+ */
+async function postShown(request: Request, env: Env, id: number): Promise<Response> {
+  const parsed = ShownBody.safeParse((await readJson(request)) ?? {});
+  if (!parsed.success) return badRequest("invalid_body", formatIssues(parsed.error));
+  const now = Date.now();
+  const visibleMs = Math.min(parsed.data.visible_ms ?? 0, MAX_VISIBLE_MS);
+  const at = parsed.data.shown_at !== undefined ? Date.parse(parsed.data.shown_at) : now;
+  const shownAt = new Date(Number.isFinite(at) ? Math.min(at, now) : now).toISOString();
+  const row = await db.recordShown(env.DB, id, visibleMs, shownAt);
   return row ? json(row) : notFound();
 }
 

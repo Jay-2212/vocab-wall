@@ -89,7 +89,21 @@ describe("MCP tools", () => {
     expect(data.total).toBe(1);
     expect(data.words[0]).toMatchObject({ word: "ephemeral", known: false, example: null });
     expect(Object.keys(data.words[0]).sort()).toEqual(
-      ["added_at", "definition", "example", "id", "kind", "known", "part_of_speech", "source", "times_shown", "weight", "word"].sort(),
+      [
+        "added_at",
+        "definition",
+        "example",
+        "id",
+        "kind",
+        "known",
+        "last_shown_at",
+        "part_of_speech",
+        "source",
+        "times_shown",
+        "total_visible_ms",
+        "weight",
+        "word",
+      ].sort(),
     );
 
     data = parse(await callTool("list_words", { query: "%" }));
@@ -152,6 +166,7 @@ describe("MCP tools", () => {
       sources: [],
       last_added_at: null,
       most_shown: [],
+      coverage: { active: 0, never_shown: 0, shown_last_24h: 0, total_visible_ms: 0, oldest_last_shown_at: null },
     });
 
     const added = parse(
@@ -165,7 +180,11 @@ describe("MCP tools", () => {
     );
     await callTool("mark_known", { word: "a3" });
     const id = added.words[0].id;
-    await SELF.fetch(`${BASE}/api/words/${id}/shown`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` } });
+    await SELF.fetch(`${BASE}/api/words/${id}/shown`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ visible_ms: 21_000 }),
+    });
 
     s = parse(await callTool("stats"));
     expect(s).toMatchObject({ total: 3, known: 1, learning: 2 });
@@ -174,7 +193,10 @@ describe("MCP tools", () => {
       { source: "seed", count: 1 },
     ]);
     expect(typeof s.last_added_at).toBe("string");
-    expect(s.most_shown).toEqual([{ word: "a1", times_shown: 1 }]);
+    expect(s.most_shown).toEqual([{ word: "a1", times_shown: 1, total_visible_ms: 21_000 }]);
+    // a3 is known, so coverage counts a1 and a2 only; a1 was just shown.
+    expect(s.coverage).toMatchObject({ active: 2, never_shown: 1, shown_last_24h: 1, total_visible_ms: 21_000 });
+    expect(typeof s.coverage.oldest_last_shown_at).toBe("string");
   });
 
   it("validation: empty word, 65-char word, 201 words → error, nothing written", async () => {

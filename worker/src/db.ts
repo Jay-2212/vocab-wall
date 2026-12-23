@@ -12,6 +12,10 @@ export interface Word {
   source: string | null;
   added_at: string;
   times_shown: number;
+  /** Total ms the phone reported this row on screen. */
+  total_visible_ms: number;
+  /** Start of the latest reported impression (ISO), or null if never shown since 0.3.0. */
+  last_shown_at: string | null;
   known: boolean;
   weight: number;
 }
@@ -21,7 +25,8 @@ interface WordRow extends Omit<Word, "known"> {
 }
 
 const WORD_COLUMNS =
-  "id, kind, word, definition, example, part_of_speech, source, added_at, times_shown, known, weight";
+  "id, kind, word, definition, example, part_of_speech, source, added_at, times_shown, " +
+  "total_visible_ms, last_shown_at, known, weight";
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -48,6 +53,8 @@ function toWord(row: WordRow): Word {
     source: row.source ?? null,
     added_at: row.added_at,
     times_shown: row.times_shown,
+    total_visible_ms: row.total_visible_ms ?? 0,
+    last_shown_at: row.last_shown_at ?? null,
     known: row.known === 1,
     weight: row.weight,
   };
@@ -265,14 +272,34 @@ export async function removeWord(
     .first<{ id: number; word: string }>();
 }
 
-export async function incrementShown(
+export interface ShownResult {
+  id: number;
+  times_shown: number;
+  total_visible_ms: number;
+  last_shown_at: string | null;
+}
+
+/**
+ * Records one impression: times_shown + 1, total_visible_ms + visibleMs, and last_shown_at moved
+ * forward to shownAt (ISO, UTC). A late (offline) report never moves last_shown_at backwards.
+ */
+export async function recordShown(
   db: D1Database,
   id: number,
-): Promise<{ id: number; times_shown: number } | null> {
+  visibleMs: number,
+  shownAt: string,
+): Promise<ShownResult | null> {
   return db
-    .prepare(`UPDATE words SET times_shown = times_shown + 1 WHERE id = ?1 RETURNING id, times_shown`)
-    .bind(id)
-    .first<{ id: number; times_shown: number }>();
+    .prepare(
+      `UPDATE words SET
+         times_shown = times_shown + 1,
+         total_visible_ms = total_visible_ms + ?2,
+         last_shown_at = CASE WHEN last_shown_at IS NULL OR last_shown_at < ?3 THEN ?3 ELSE last_shown_at END
+       WHERE id = ?1
+       RETURNING id, times_shown, total_visible_ms, last_shown_at`,
+    )
+    .bind(id, visibleMs, shownAt)
+    .first<ShownResult>();
 }
 
 /**
@@ -292,11 +319,20 @@ export interface Stats {
   by_kind: Record<Kind, number>;
   sources: { source: string | null; count: number }[];
   last_added_at: string | null;
-  most_shown: { word: string; times_shown: number }[];
+  most_shown: { word: string; times_shown: number; total_visible_ms: number }[];
+  /** Coverage of the active (not known) rows, from what the phone reported. */
+  coverage: {
+    active: number;
+    never_shown: number;
+    shown_last_24h: number;
+    total_visible_ms: number;
+    oldest_last_shown_at: string | null;
+  };
 }
 
-export async function stats(db: D1Database): Promise<Stats> {
-  const [totals, kinds, sources, mostShown] = await db.batch([
+export async function stats(db: D1Database, now: number = Date.now()): Promise<Stats> {
+  const dayAgo = new Date(now - 86_400_000).toISOString();
+  const [totals, kinds, sources, mostShown, coverage] = await db.batch([
     db.prepare(
       `SELECT COUNT(*) AS total, COALESCE(SUM(known), 0) AS known, MAX(added_at) AS last_added_at FROM words`,
     ),
@@ -305,9 +341,19 @@ export async function stats(db: D1Database): Promise<Stats> {
       `SELECT source, COUNT(*) AS count FROM words GROUP BY source ORDER BY count DESC, source ASC`,
     ),
     db.prepare(
-      `SELECT word, times_shown FROM words WHERE times_shown > 0
+      `SELECT word, times_shown, total_visible_ms FROM words WHERE times_shown > 0
        ORDER BY times_shown DESC, word ASC LIMIT 5`,
     ),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS active,
+           COALESCE(SUM(CASE WHEN times_shown = 0 THEN 1 ELSE 0 END), 0) AS never_shown,
+           COALESCE(SUM(CASE WHEN last_shown_at >= ?1 THEN 1 ELSE 0 END), 0) AS shown_last_24h,
+           COALESCE(SUM(total_visible_ms), 0) AS total_visible_ms,
+           MIN(last_shown_at) AS oldest_last_shown_at
+         FROM words WHERE known = 0`,
+      )
+      .bind(dayAgo),
   ]);
   const t = (totals?.results[0] ?? {}) as {
     total?: number;
@@ -328,5 +374,13 @@ export async function stats(db: D1Database): Promise<Stats> {
     sources: (sources?.results ?? []) as Stats["sources"],
     last_added_at: t.last_added_at ?? null,
     most_shown: (mostShown?.results ?? []) as Stats["most_shown"],
+    coverage: {
+      active: 0,
+      never_shown: 0,
+      shown_last_24h: 0,
+      total_visible_ms: 0,
+      oldest_last_shown_at: null,
+      ...((coverage?.results[0] ?? {}) as Partial<Stats["coverage"]>),
+    },
   };
 }

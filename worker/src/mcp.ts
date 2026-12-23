@@ -115,7 +115,8 @@ export function createServer(env: Env): McpServer {
       title: "Stats",
       description:
         "Totals for the list: total, known vs learning, counts per kind (word, tip), counts per source, " +
-        "last added time, and the 5 most-shown rows.",
+        "last added time, the 5 most-shown rows (with total on-screen ms), and coverage of the active rows " +
+        "as reported by the phone: never_shown, shown_last_24h, total_visible_ms, oldest_last_shown_at.",
     },
     async () => ok(await db.stats(env.DB)),
   );
