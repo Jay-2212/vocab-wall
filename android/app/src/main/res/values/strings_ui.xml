@@ -44,6 +44,10 @@
     <string name="ui_home_title">Vocab Wall</string>
     <string name="ui_home_overline">Today on your wall</string>
     <string name="ui_preview_hint">Tap the preview for the next word</string>
+    <!-- Coverage line under the preview: how much of the pool was really read in the last day. -->
+    <string name="ui_coverage_read">Read in last 24 h: %1$d of %2$d</string>
+    <string name="ui_coverage_pass_days">%1$s · full pass every ~%2$s days</string>
+    <string name="ui_coverage_pass_hours">%1$s · full pass every ~%2$d h</string>
     <string name="ui_preview_cd">Wallpaper preview: %1$s</string>
     <string name="ui_preview_empty_cd">Wallpaper preview: no words yet</string>
     <string name="ui_section_wallpaper">Wallpaper</string>

@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jaybharti.vocabwall.R
 import com.jaybharti.vocabwall.data.Settings
+import com.jaybharti.vocabwall.rotation.Coverage
 import com.jaybharti.vocabwall.rotation.TipFrequency
 import com.jaybharti.vocabwall.ui.SetWallpaper
 import com.jaybharti.vocabwall.ui.asRenderWord
@@ -74,6 +75,7 @@ import com.jaybharti.vocabwall.ui.relativeTime
 import com.jaybharti.vocabwall.ui.theme.VocabColors
 import com.jaybharti.vocabwall.ui.wordCount
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val INTERVAL_MIN = 5
@@ -93,6 +95,7 @@ fun HomeScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val syncing by viewModel.syncing.collectAsStateWithLifecycle()
+    val coverage by viewModel.coverage.collectAsStateWithLifecycle()
     val wallpaperActive = rememberIsWallpaperActive()
     val snackbar = remember { SnackbarHostState() }
 
@@ -118,6 +121,7 @@ fun HomeScreen(
         onIntervalChange = viewModel::setIntervalMinutes,
         onFontScaleChange = viewModel::setFontScale,
         onTipsEveryChange = viewModel::setTipsEvery,
+        coverage = coverage,
         onSetWallpaper = { SetWallpaper.launch(context) },
         onSyncNow = viewModel::syncNow,
         onMarkKnown = viewModel::markCurrentKnown,
@@ -161,6 +165,7 @@ internal fun HomeContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     tickSyncStatus: Boolean = true,
     onTipsEveryChange: (Int) -> Unit = {},
+    coverage: Coverage? = null,
 ) {
     val context = LocalContext.current
     val snackbar = snackbarHostState
@@ -217,6 +222,15 @@ internal fun HomeContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                if (coverage != null && coverage.active > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = coverageText(coverage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
 
             // Wallpaper settings
@@ -320,6 +334,18 @@ internal fun HomeContent(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** "Read in last 24 h: 180 of 214 · full pass every ~1.3 days" (hours when a pass takes under a day). */
+@Composable
+private fun coverageText(c: Coverage): String {
+    val read = stringResource(R.string.ui_coverage_read, c.readIn24h, c.active)
+    val pass = c.passDays ?: return read
+    return if (pass < 1.0) {
+        stringResource(R.string.ui_coverage_pass_hours, read, (pass * 24.0).roundToInt().coerceAtLeast(1))
+    } else {
+        stringResource(R.string.ui_coverage_pass_days, read, String.format(Locale.getDefault(), "%.1f", pass))
     }
 }
 

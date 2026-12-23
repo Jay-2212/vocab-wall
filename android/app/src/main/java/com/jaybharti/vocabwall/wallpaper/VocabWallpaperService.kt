@@ -24,8 +24,10 @@ import com.jaybharti.vocabwall.render.toRenderWord
 import com.jaybharti.vocabwall.rotation.CandidateWord
 import com.jaybharti.vocabwall.rotation.ItemRotator
 import com.jaybharti.vocabwall.rotation.RotationGate
+import com.jaybharti.vocabwall.rotation.RotationState
 import com.jaybharti.vocabwall.rotation.RotationTrigger
-import kotlinx.coroutines.CancellationException
+import com.jaybharti.vocabwall.rotation.SmartItem
+import com.jaybharti.vocabwall.rotation.SmartRotator
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,10 @@ import kotlin.random.Random
  *
  * Every engine displays `settings.currentWordId`; rotations update it under a process-wide lock,
  * so a home and a lock-screen engine (or a preview) stay in sync and rotate only once per event.
+ *
+ * Non-preview engines report visibility, screen on/off and the item shown to the process-wide
+ * [com.jaybharti.vocabwall.data.ExposureRecorder], which measures real on-screen time. Rotation picks
+ * with [SmartRotator] from that log (`.kiro/specs/rotation-v2/spec.md`).
  */
 class VocabWallpaperService : WallpaperService() {
 
@@ -94,7 +100,12 @@ class VocabWallpaperService : WallpaperService() {
         private val screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> rotate(RotationTrigger.SCREEN)
+                    Intent.ACTION_SCREEN_ON -> {
+                        graph.exposure.screenInteractive(true)
+                        rotate(RotationTrigger.SCREEN)
+                    }
+                    Intent.ACTION_USER_PRESENT -> rotate(RotationTrigger.SCREEN)
+                    Intent.ACTION_SCREEN_OFF -> graph.exposure.screenInteractive(false)
                 }
             }
         }
@@ -117,6 +128,7 @@ class VocabWallpaperService : WallpaperService() {
                 val filter = IntentFilter().apply {
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_SCREEN_OFF)
                 }
                 // Protected system broadcasts; the exported flag is required to receive them.
                 ContextCompat.registerReceiver(
@@ -140,6 +152,7 @@ class VocabWallpaperService : WallpaperService() {
         }
 
         override fun onDestroy() {
+            if (!isPreview) graph.exposure.engineVisible(this, false)
             scope.cancel()
             mainHandler.removeCallbacks(tick)
             mainHandler.removeCallbacks(fadeFrame)
@@ -156,6 +169,8 @@ class VocabWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             this.visible = visible
+            // Previews never count as on-screen time, so home + lock + preview never double count.
+            if (!isPreview) graph.exposure.engineVisible(this, visible)
             if (visible) {
                 drawCurrent()
                 if (!isPreview) {
@@ -278,10 +293,7 @@ class VocabWallpaperService : WallpaperService() {
                 val result = withContext(Dispatchers.IO) {
                     rotationLock.withLock { rotateLocked(trigger, replacingId, interval) }
                 }
-                if (result != null) {
-                    present(result.id, result.word)
-                    markShown(result.id)
-                }
+                if (result != null) present(result.id, result.word)
                 scheduleTimer()
             }
         }
@@ -303,14 +315,49 @@ class VocabWallpaperService : WallpaperService() {
             val active = graph.repository.activeWords()
             if (active.isEmpty()) return null
             val (tipRows, wordRows) = active.partition { it.isTip }
-            val (pick, nextState) = ItemRotator.next(
-                words = wordRows.map { CandidateWord(it.id, it.score) },
-                tips = tipRows.map { CandidateWord(it.id, it.score) },
-                tipsEvery = settings.current().tipsEvery,
-                state = settings.loadRotationState(),
-                random = Random.Default,
-            )
-            val picked = pick?.let { p -> active.firstOrNull { it.id == p.id } } ?: return null
+            val tipsEvery = settings.current().tipsEvery
+            val state = settings.loadRotationState()
+
+            // The item on screen is about to be replaced: end its impression, then read the log.
+            val shownBefore = graph.exposure.currentItemId()
+            val log = try {
+                graph.exposure.endCurrentAndLoad(now)
+            } catch (e: Exception) {
+                Log.w(TAG, "impression log unavailable, using the cycle rotation: ${e.javaClass.simpleName}")
+                null
+            }
+            val pickedId: Long?
+            val nextState: RotationState
+            if (log != null) {
+                val pick = SmartRotator.next(
+                    words = wordRows.map { it.toSmartItem() },
+                    tips = tipRows.map { it.toSmartItem() },
+                    tipsEvery = tipsEvery,
+                    sinceTip = state.sinceTip,
+                    log = log,
+                    currentId = currentIdSetting(),
+                    nowMs = now,
+                    random = Random.Default,
+                )
+                pickedId = pick?.id
+                nextState = state.copy(sinceTip = pick?.sinceTip ?: state.sinceTip)
+            } else {
+                val (pick, cycleState) = ItemRotator.next(
+                    words = wordRows.map { CandidateWord(it.id, it.score) },
+                    tips = tipRows.map { CandidateWord(it.id, it.score) },
+                    tipsEvery = tipsEvery,
+                    state = state,
+                    random = Random.Default,
+                )
+                pickedId = pick?.id
+                nextState = cycleState
+            }
+            val picked = pickedId?.let { id -> active.firstOrNull { it.id == id } }
+            if (picked == null) {
+                // Nothing replaces it, so the old item stays on screen: reopen its impression.
+                if (log != null) graph.exposure.showing(shownBefore)
+                return null
+            }
 
             settings.saveRotationState(nextState)
             settings.lastRotationAt = now
@@ -318,24 +365,13 @@ class VocabWallpaperService : WallpaperService() {
             return Rotation(picked.id, picked.toRenderWord())
         }
 
-        /** Best-effort `POST /api/words/{id}/shown`; failures are ignored. */
-        private fun markShown(id: Long) {
-            if (!graph.settings.current().isConfigured) return
-            scope.launch(Dispatchers.IO) {
-                try {
-                    graph.api.markShown(id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                }
-            }
-        }
-
         // -----------------------------------------------------------------------------------------
         // Presentation and fade
         // -----------------------------------------------------------------------------------------
 
         private fun present(id: Long?, word: RenderWord?) {
+            // Same id again is a no-op in the recorder; a new id ends the previous impression.
+            if (!isPreview) graph.exposure.showing(id)
             if (hasShown && id == shownId && word == shownWord) return
             val previous = shownWord
             val hadShown = hasShown
@@ -451,3 +487,5 @@ class VocabWallpaperService : WallpaperService() {
 
 /** Effective known state, honouring a local change not yet pushed to the server. */
 private fun WordEntity.isKnownNow(): Boolean = pendingKnown ?: known
+
+private fun WordEntity.toSmartItem(): SmartItem = SmartItem(id = id, isTip = isTip, score = score, serverTimesShown = timesShown)

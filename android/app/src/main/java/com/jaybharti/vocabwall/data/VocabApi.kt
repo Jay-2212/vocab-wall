@@ -5,6 +5,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -14,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -47,10 +50,13 @@ class VocabApi(
         execute(post("$base/api/words/$id/known", token, "{\"known\":$known}"))
     }
 
-    /** Best effort; throws IOException on failure. */
-    suspend fun markShown(id: Long) {
+    /**
+     * Reports one impression: `POST /api/words/{id}/shown` with `visible_ms` and `shown_at` when given
+     * (an older Worker ignores them). Throws IOException on failure.
+     */
+    suspend fun markShown(id: Long, visibleMs: Long? = null, shownAtMs: Long? = null) {
         val (base, token) = credentials()
-        execute(post("$base/api/words/$id/shown", token, "{}"))
+        execute(post("$base/api/words/$id/shown", token, shownBody(visibleMs, shownAtMs)))
     }
 
     /** Checks the given (unsaved) credentials with `GET /api/words?limit=1`; returns the reported count. */
@@ -115,6 +121,15 @@ class VocabApi(
             ignoreUnknownKeys = true
             coerceInputValues = true
         }
+
+        /** Longest impression reported to the server. */
+        const val MAX_VISIBLE_MS = 86_400_000L
+
+        /** `{"visible_ms": n, "shown_at": "2026-12-23T10:00:00Z"}`; absent values are left out (`{}`). */
+        internal fun shownBody(visibleMs: Long?, shownAtMs: Long?): String = buildJsonObject {
+            if (visibleMs != null) put("visible_ms", visibleMs.coerceIn(0L, MAX_VISIBLE_MS))
+            if (shownAtMs != null) put("shown_at", Instant.ofEpochMilli(shownAtMs).toString())
+        }.toString()
 
         /** Parses the body of `GET /api/words`. Throws [IOException] on malformed JSON. */
         internal fun parseWords(body: String): WordsResponse =

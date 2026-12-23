@@ -8,11 +8,14 @@ import com.jaybharti.vocabwall.appGraph
 import com.jaybharti.vocabwall.data.Settings
 import com.jaybharti.vocabwall.data.WordEntity
 import com.jaybharti.vocabwall.data.isTip
+import com.jaybharti.vocabwall.rotation.Coverage
+import com.jaybharti.vocabwall.rotation.CoverageMath
 import com.jaybharti.vocabwall.sync.SyncScheduler
 import com.jaybharti.vocabwall.ui.ConnectionForm
 import com.jaybharti.vocabwall.ui.SetWallpaper
 import com.jaybharti.vocabwall.ui.isKnownLocally
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,7 +24,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -65,6 +70,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             ?: active.firstOrNull()
         PreviewState(loaded = true, word = shown, activeCount = active.size, totalCount = all.count { !it.isTip })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PreviewState())
+
+    /** Coverage of the active pool from the impression log; refreshed on every log write and every minute. */
+    val coverage: StateFlow<Coverage?> = combine(words, graph.exposure.changes(), minuteTicker()) { all, _, _ -> all }
+        .map { all ->
+            if (all == null) return@map null
+            val activeIds = all.filter { !it.isKnownLocally }.map { it.id }
+            val now = System.currentTimeMillis()
+            CoverageMath.compute(activeIds, graph.exposure.log(now), now)
+        }
+        .catch { emit(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val connection = ConnectionForm(graph, viewModelScope, application.applicationContext)
 
@@ -134,5 +150,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         throw e
     } catch (e: Exception) {
         false
+    }
+}
+
+private fun minuteTicker(): Flow<Unit> = flow {
+    while (true) {
+        emit(Unit)
+        delay(60_000L)
     }
 }

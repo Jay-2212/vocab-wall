@@ -10,7 +10,7 @@ import kotlinx.coroutines.CancellationException
 import java.io.IOException
 
 /**
- * Pushes pending known changes and pulls the word list.
+ * Posts queued impressions, pushes pending known changes and pulls the word list.
  * Periodic runs retry on network errors; a manual "Sync now" run reports the error and stops,
  * so the UI spinner doesn't hang while offline.
  */
@@ -24,7 +24,10 @@ class SyncWorker(
         if (!graph.settings.current().isConfigured) return Result.success()
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         return try {
+            // Impressions first, so the word list fetched next already carries the new counts.
+            graph.exposure.postPending()
             graph.repository.sync()
+            graph.exposure.prune()
             Result.success()
         } catch (e: CancellationException) {
             throw e
